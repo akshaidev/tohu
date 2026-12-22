@@ -26,6 +26,12 @@ pub fn run() {
             commands::verify_stored_session,
             commands::fetch_degree_batches,
             commands::fetch_batch_performance,
+            commands::fetch_all_lectures,
+            commands::fetch_assignments,
+            commands::fetch_assessments,
+            commands::fetch_contests,
+            commands::open_assignment_window,
+            commands::open_quiz_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tohu");

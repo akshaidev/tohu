@@ -1,6 +1,10 @@
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use url::Url;
 
-use crate::models::{AuthSession, BatchPerformanceMetrics, DegreeBatch};
+use crate::models::{
+    AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
+    LectureItem,
+};
 use crate::newton_client::NewtonClient;
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
 use crate::sso_window::{open_newton_sso, SsoState};
@@ -112,4 +116,100 @@ pub async fn fetch_batch_performance(
     client
         .fetch_batch_performance(&access_token, &batch_hash)
         .await
+}
+
+#[tauri::command]
+pub async fn fetch_all_lectures(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    batch_hash: String,
+) -> Result<Vec<LectureItem>, String> {
+    client.fetch_all_lectures(&access_token, &batch_hash).await
+}
+
+#[tauri::command]
+pub async fn fetch_assignments(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    batch_hash: String,
+) -> Result<Vec<AssignmentItem>, String> {
+    client.fetch_assignments(&access_token, &batch_hash).await
+}
+
+#[tauri::command]
+pub async fn fetch_assessments(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    batch_hash: String,
+) -> Result<Vec<AssessmentItem>, String> {
+    client.fetch_assessments(&access_token, &batch_hash).await
+}
+
+#[tauri::command]
+pub async fn fetch_contests(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    batch_hash: String,
+) -> Result<Vec<ContestItem>, String> {
+    client.fetch_contests(&access_token, &batch_hash).await
+}
+
+#[tauri::command]
+pub fn open_assignment_window(
+    app: AppHandle,
+    course_hash: String,
+    assignment_hash: String,
+    title: String,
+) -> Result<(), String> {
+    let label = format!("tohu-assignment-{}", assignment_hash);
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = Url::parse(&format!(
+        "https://my.newtonschool.co/course/{}/assignment/{}",
+        course_hash, assignment_hash
+    ))
+    .map_err(|e| e.to_string())?;
+
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+        .title(&title)
+        .inner_size(1180.0, 780.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open assignment window: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_quiz_window(
+    app: AppHandle,
+    course_hash: String,
+    assessment_hash: String,
+    title: String,
+) -> Result<(), String> {
+    let label = format!("tohu-quiz-{}", assessment_hash);
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = Url::parse(&format!(
+        "https://my.newtonschool.co/course/{}/assessment/{}",
+        course_hash, assessment_hash
+    ))
+    .map_err(|e| e.to_string())?;
+
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+        .title(&title)
+        .inner_size(1180.0, 780.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open quiz window: {}", e))?;
+
+    Ok(())
 }

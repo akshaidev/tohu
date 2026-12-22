@@ -1,803 +1,551 @@
-Here are the backend endpoint additions and the updated `HomeScreen.tsx` + `home.css` wired directly to Newton's `self_performance` endpoint, with no new UI files created and the semicircular gauges inlined cleanly.
+Here are the updates to add recording/asset color classification, the split-screen lecture inspector with asset downloads, and the native Newton lecture page window.
 
 ---
 
-## Backend (`backend/src/`)
+### 1. `backend/src/models.rs`
 
-### `backend/src/models.rs` (add performance structs)
-
-Append these structs to `backend/src/models.rs`:
+Add `total_recording_duration` and `#[serde(default)]` on `lecture_assets` in `LectureItem`:
 
 ```rust
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AcademicMetric {
-    pub completed: u64,
-    pub total: u64,
-    pub pct: f64,
-    pub pending: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BatchPerformanceMetrics {
-    #[serde(rename = "totalLectures")]
-    pub total_lectures: u64,
-    #[serde(rename = "totalLecturesAttended")]
-    pub total_lectures_attended: u64,
-    pub assignments: AcademicMetric,
-    pub quizzes: AcademicMetric,
-    pub contests: AcademicMetric,
+pub struct LectureItem {
+    pub hash: String,
+    pub course: CourseRef,
+    pub title: String,
+    pub start_timestamp: String,
+    pub end_timestamp: String,
+    pub attended: bool,
+    pub attendance_waived: bool,
+    #[serde(default)]
+    pub total_recording_duration: Option<serde_json::Value>,
+    #[serde(default)]
+    pub lecture_assets: Vec<LectureAsset>,
 }
 
 ```
 
-### `backend/src/newton_client.rs` (add `fetch_batch_performance`)
+---
 
-Import `AcademicMetric` and `BatchPerformanceMetrics` from `crate::models`, then add this method inside `impl NewtonClient`:
+### 2. `backend/src/commands.rs`
 
-```rust
-    fn build_metric(completed: u64, total: u64) -> AcademicMetric {
-        let pct = if total > 0 {
-            (completed as f64 / total as f64) * 100.0
-        } else {
-            0.0
-        };
-        AcademicMetric {
-            completed,
-            total,
-            pct,
-            pending: total.saturating_sub(completed),
-        }
-    }
-
-    pub async fn fetch_batch_performance(
-        &self,
-        access_token: &str,
-        batch_hash: &str,
-    ) -> Result<BatchPerformanceMetrics, String> {
-        let mut headers = HeaderMap::new();
-        headers.insert(UA_HEADER, HeaderValue::from_static(USER_AGENT));
-        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        let bearer = HeaderValue::from_str(&format!("Bearer {}", access_token))
-            .map_err(|_| "Invalid token format".to_string())?;
-        headers.insert(AUTHORIZATION, bearer);
-
-        let response = self
-            .http
-            .get(format!(
-                "{}/api/v2/course/h/{}/self_performance/",
-                NEWTON_BASE_URL, batch_hash
-            ))
-            .headers(headers)
-            .send()
-            .await
-            .map_err(|e| format!("Network error: {}", e))?;
-
-        if response.status().as_u16() == 401 {
-            return Err("UNAUTHORIZED".to_string());
-        }
-
-        if !response.status().is_success() {
-            return Err(format!(
-                "Performance fetch failed (HTTP {})",
-                response.status().as_u16()
-            ));
-        }
-
-        let data: serde_json::Value = response
-            .json()
-            .await
-            .map_err(|e| format!("Invalid performance payload: {}", e))?;
-
-        let num = |key: &str| data.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
-
-        let total_lectures = num("total_lectures");
-        let total_lectures_attended = num("total_lectures_attended");
-
-        let assign_total = num("total_assignment_questions");
-        let assign_completed = num("total_completed_assignment_questions");
-
-        let quiz_total = num("total_assessments");
-        let quiz_completed = num("total_completed_assessments");
-
-        let contest_total = num("total_contest_questions") + num("total_contest_assessments");
-        let contest_completed =
-            num("total_completed_contest_questions") + num("total_completed_contest_assessments");
-
-        Ok(BatchPerformanceMetrics {
-            total_lectures,
-            total_lectures_attended,
-            assignments: Self::build_metric(assign_completed, assign_total),
-            quizzes: Self::build_metric(quiz_completed, quiz_total),
-            contests: Self::build_metric(contest_completed, contest_total),
-        })
-    }
-
-```
-
-### `backend/src/commands.rs` (add `fetch_batch_performance`)
-
-Import `BatchPerformanceMetrics` from `crate::models`, then add:
+Add `open_lecture_window`:
 
 ```rust
 #[tauri::command]
-pub async fn fetch_batch_performance(
-    client: State<'_, NewtonClient>,
-    access_token: String,
-    batch_hash: String,
-) -> Result<BatchPerformanceMetrics, String> {
-    client
-        .fetch_batch_performance(&access_token, &batch_hash)
-        .await
+pub fn open_lecture_window(
+    app: AppHandle,
+    course_hash: String,
+    lecture_hash: String,
+    title: String,
+) -> Result<(), String> {
+    let label = format!("tohu-lecture-{}", lecture_hash);
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = Url::parse(&format!(
+        "https://my.newtonschool.co/course/{}/lecture/{}",
+        course_hash, lecture_hash
+    ))
+    .map_err(|e| e.to_string())?;
+
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+        .title(&title)
+        .inner_size(1180.0, 780.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open lecture window: {}", e))?;
+
+    Ok(())
 }
 
 ```
-
-### `backend/src/lib.rs`
-
-Register `commands::fetch_batch_performance,` inside `tauri::generate_handler![...]`.
 
 ---
 
-## Frontend (`frontend/src/`)
+### 3. `backend/src/lib.rs`
 
-### `frontend/src/services/bridge.ts` (add types & invoker)
+Register `commands::open_lecture_window,` inside `tauri::generate_handler![...]`.
+
+---
+
+### 4. `frontend/src/services/bridge.ts`
+
+Add `total_recording_duration` to `LectureItem` and export `openLectureWindow`:
 
 ```ts
-export interface AcademicMetric {
-  completed: number;
-  total: number;
-  pct: number;
-  pending: number;
+export interface LectureItem {
+  hash: string;
+  course: CourseRef;
+  title: string;
+  start_timestamp: string;
+  end_timestamp: string;
+  attended: boolean;
+  attendance_waived: boolean;
+  total_recording_duration?: number | string | null;
+  lecture_assets: LectureAsset[];
 }
 
-export interface BatchPerformanceMetrics {
-  totalLectures: number;
-  totalLecturesAttended: number;
-  assignments: AcademicMetric;
-  quizzes: AcademicMetric;
-  contests: AcademicMetric;
-}
+```
 
-export function fetchBatchPerformance(
-  accessToken: string,
-  batchHash: string
-): Promise<BatchPerformanceMetrics> {
-  return invoke<BatchPerformanceMetrics>('fetch_batch_performance', {
-    accessToken,
-    batchHash,
+```ts
+export function openLectureWindow(
+  courseHash: string,
+  lectureHash: string,
+  title: string
+): Promise<void> {
+  return invoke<void>('open_lecture_window', {
+    courseHash,
+    lectureHash,
+    title,
   });
 }
 
 ```
 
-### `frontend/src/screens/HomeScreen.tsx`
+---
+
+### 5. `frontend/src/screens/HomeScreen.tsx`
+
+1. Update imports from `lucide-react` and `../services/bridge`:
 
 ```tsx
-import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { ChevronRight } from 'lucide-react';
-import { FLUID_SPRING } from '../configuration/motion';
+import { ArrowLeft, ChevronRight, Download, ExternalLink, FileText, Play, X } from 'lucide-react';
+
+```
+
+```tsx
 import {
+  fetchAllLectures,
+  fetchAssessments,
+  fetchAssignments,
   fetchBatchPerformance,
+  fetchContests,
+  openAssignmentWindow,
+  openLectureWindow,
+  openQuizWindow,
+  type AssessmentItem,
+  type AssignmentItem,
   type BatchPerformanceMetrics,
+  type ContestItem,
+  type LectureAsset,
+  type LectureItem,
 } from '../services/bridge';
-import type { DegreeBatch } from '../services/semester';
-import type { AuthSession } from '../services/session';
 
-interface HomeScreenProps {
-  session: AuthSession;
-  activeBatch: DegreeBatch | null;
-  batchError: string | null;
-}
+```
 
-interface ArcGaugeProps {
-  percent: number;
-  compact?: boolean;
-  loading?: boolean;
-  gradientId: string;
-}
+2. Add these lecture asset/recording helpers above `HomeScreen`:
 
-function ArcGauge({ percent, compact = false, loading = false, gradientId }: ArcGaugeProps) {
-  const clamped = Math.max(0, Math.min(100, percent));
-  const size = compact ? 136 : 228;
-  const cx = size / 2;
-  const cy = compact ? size * 0.62 : size * 0.6;
-  const radius = compact ? 48 : 82;
-  const strokeWidth = compact ? 7 : 10;
-  const arcLength = Math.PI * radius;
-  const dashOffset = arcLength * (1 - clamped / 100);
-  const angleRad = Math.PI * (1 - clamped / 100);
-  const knobX = cx + radius * Math.cos(angleRad);
-  const knobY = cy - radius * Math.sin(angleRad);
-
-  const ticks = Array.from({ length: 17 }, (_, i) => {
-    const a = Math.PI * (1 - i / 16);
-    const rInner = radius + (compact ? 8 : 12);
-    const rOuter = radius + (compact ? 12 : 17);
-    return {
-      x1: cx + rInner * Math.cos(a),
-      y1: cy - rInner * Math.sin(a),
-      x2: cx + rOuter * Math.cos(a),
-      y2: cy - rOuter * Math.sin(a),
-    };
-  });
-
-  const arcPath = `M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`;
-
+```ts
+function hasVideoRecording(lecture: LectureItem): boolean {
   return (
-    <div className={`home-gauge-wrap${compact ? ' is-compact' : ''}`}>
-      <svg
-        width={size}
-        height={compact ? 94 : 152}
-        viewBox={`0 0 ${size} ${compact ? 94 : 152}`}
-        className="home-gauge-svg"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="var(--accent)" />
-            <stop offset="100%" stopColor="var(--warm-glint)" />
-          </linearGradient>
-        </defs>
-
-        {ticks.map((t, idx) => (
-          <line
-            key={idx}
-            x1={t.x1}
-            y1={t.y1}
-            x2={t.x2}
-            y2={t.y2}
-            className="home-gauge-tick"
-          />
-        ))}
-
-        <path
-          d={arcPath}
-          fill="none"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          className="home-gauge-track"
-        />
-
-        {!loading && clamped > 0 && (
-          <motion.path
-            d={arcPath}
-            fill="none"
-            stroke={`url(#${gradientId})`}
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={arcLength}
-            initial={{ strokeDashoffset: arcLength }}
-            animate={{ strokeDashoffset: dashOffset }}
-            transition={FLUID_SPRING}
-          />
-        )}
-
-        {!loading && clamped > 0 && (
-          <motion.circle
-            cx={knobX}
-            cy={knobY}
-            r={compact ? 3.5 : 5}
-            className="home-gauge-knob"
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={FLUID_SPRING}
-          />
-        )}
-      </svg>
-
-      <div className={`home-gauge-value${compact ? ' is-compact' : ''}`}>
-        {loading ? (
-          <span className="home-gauge-number">--</span>
-        ) : (
-          <>
-            <span className="home-gauge-number">{Math.round(clamped)}</span>
-            <span className="home-gauge-unit">%</span>
-          </>
-        )}
-      </div>
-    </div>
+    lecture.total_recording_duration !== null &&
+    lecture.total_recording_duration !== undefined &&
+    lecture.total_recording_duration !== ''
   );
 }
 
-export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps) {
-  const [metrics, setMetrics] = useState<BatchPerformanceMetrics | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [perfError, setPerfError] = useState<string | null>(null);
+function getValidAssets(lecture: LectureItem): LectureAsset[] {
+  const raw = Array.isArray(lecture.lecture_assets) ? lecture.lecture_assets : [];
+  return raw
+    .filter((a) => Boolean(a.user_upload?.url || a.link_url))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
 
-  useEffect(() => {
-    if (!activeBatch) {
-      setMetrics(null);
-      return;
-    }
+function getAssetName(asset: LectureAsset): string {
+  return asset.label?.trim() || asset.user_upload?.name || asset.link_url || 'Resource';
+}
 
-    let cancelled = false;
-    setLoading(true);
-    setPerfError(null);
+function getAssetUrl(asset: LectureAsset): string {
+  return asset.user_upload?.url || asset.link_url || '';
+}
 
-    fetchBatchPerformance(session.access_token, activeBatch.hash)
-      .then((data) => {
-        if (!cancelled) {
-          setMetrics(data);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setPerfError(String(err));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [session.access_token, activeBatch]);
-
-  const lecturePct =
-    metrics && metrics.totalLectures > 0
-      ? (metrics.totalLecturesAttended / metrics.totalLectures) * 100
-      : 0;
-  const assignPct = metrics?.assignments.pct ?? 0;
-  const contestPct = metrics?.contests.pct ?? 0;
-  const quizPct = metrics?.quizzes.pct ?? 0;
-
-  return (
-    <motion.main
-      className="home-shell"
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={FLUID_SPRING}
-    >
-      <div className="home-container">
-        <header className="home-identity">
-          <h1 className="home-greeting">{session.name}</h1>
-          <p className="home-meta">
-            {activeBatch ? activeBatch.fullLabel : session.email || session.phone || ''}
-          </p>
-        </header>
-
-        {(batchError || perfError) && (
-          <div className="home-error" role="alert">
-            {batchError || perfError}
-          </div>
-        )}
-
-        <section className="home-overview" aria-label="Performance and attendance">
-          <div className="home-section-head">
-            <span className="home-kicker">OVERVIEW</span>
-            <h2 className="home-section-title">Performance &amp; Attendance</h2>
-          </div>
-
-          <div className="home-primary-grid">
-            <article className="home-card home-gauge-card">
-              <div className="home-card-top">
-                <span className="home-card-title">
-                  <span>Lectures</span>
-                  <ChevronRight size={15} className="home-card-chevron" />
-                </span>
-                <span className="home-card-tag">ATTENDANCE</span>
-              </div>
-
-              <ArcGauge
-                percent={lecturePct}
-                loading={loading && !metrics}
-                gradientId="tohu-lectures-arc"
-              />
-
-              <p className="home-card-sub">
-                {metrics
-                  ? `${metrics.totalLecturesAttended} / ${metrics.totalLectures} attended`
-                  : 'Loading lectures...'}
-              </p>
-            </article>
-
-            <article className="home-card home-gauge-card">
-              <div className="home-card-top">
-                <span className="home-card-title">
-                  <span>My Assignments</span>
-                  <ChevronRight size={15} className="home-card-chevron" />
-                </span>
-                <span className="home-card-tag">COMPLETION</span>
-              </div>
-
-              <ArcGauge
-                percent={assignPct}
-                loading={loading && !metrics}
-                gradientId="tohu-assignments-arc"
-              />
-
-              <p className="home-card-sub">
-                {metrics
-                  ? `${metrics.assignments.completed} / ${metrics.assignments.total} completed`
-                  : 'Loading assignments...'}
-              </p>
-            </article>
-          </div>
-
-          <article className="home-card home-strip-card">
-            <div className="home-strip-contests">
-              <div className="home-strip-head">
-                <div className="home-strip-copy">
-                  <span className="home-card-title">
-                    <span>Contests</span>
-                    <ChevronRight size={15} className="home-card-chevron" />
-                  </span>
-                  <span className="home-strip-desc">
-                    Rated coding assessments &amp; weekly sprints
-                  </span>
-                </div>
-
-                <div className="home-strip-stats">
-                  <span className="home-strip-ratio">
-                    {metrics
-                      ? `${metrics.contests.completed} / ${metrics.contests.total}`
-                      : '-- / --'}
-                  </span>
-                  <span className="home-strip-sep" aria-hidden="true" />
-                  <span className="home-strip-pct">
-                    {metrics ? `${Math.round(contestPct)}%` : '--%'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="home-progress-track">
-                <motion.div
-                  className="home-progress-fill"
-                  initial={{ width: 0 }}
-                  animate={{ width: `${Math.max(0, Math.min(100, contestPct))}%` }}
-                  transition={FLUID_SPRING}
-                />
-              </div>
-            </div>
-
-            <div className="home-strip-divider" aria-hidden="true" />
-
-            <div className="home-strip-quizzes">
-              <ArcGauge
-                percent={quizPct}
-                compact
-                loading={loading && !metrics}
-                gradientId="tohu-quizzes-arc"
-              />
-              <div className="home-quiz-meta">
-                <span className="home-card-title">
-                  <span>Quizzes</span>
-                  <ChevronRight size={15} className="home-card-chevron" />
-                </span>
-                <span className="home-quiz-ratio">
-                  {metrics
-                    ? `${metrics.quizzes.completed} / ${metrics.quizzes.total}`
-                    : '-- / --'}
-                </span>
-                <span className="home-card-tag">ATTEMPTED</span>
-              </div>
-            </div>
-          </article>
-        </section>
-      </div>
-    </motion.main>
-  );
+function formatFileSize(bytes?: number | null): string | null {
+  if (!bytes || bytes <= 0) return null;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 ```
 
-### `frontend/src/styling/home.css`
+3. Inside `HomeScreen`, add `selectedLecture` state and clear it on batch or view change:
+
+```ts
+const [selectedLecture, setSelectedLecture] = useState<LectureItem | null>(null);
+
+```
+
+Inside the `activeBatch` `useEffect`, add `setSelectedLecture(null);`. When clicking **Back to Home** in the lectures view, call `setSelectedLecture(null); setView('overview');`.
+
+4. Replace the lectures table section inside `view === 'lectures'` with the split-pane layout:
+
+```tsx
+              <div className="lecture-legend">
+                <span className="lecture-legend-item is-video">Recording</span>
+                <span className="lecture-legend-item is-assets">Assets</span>
+                <span className="lecture-legend-item is-both">Recording &amp; Assets</span>
+              </div>
+
+              {detailError && <div className="home-error">{detailError}</div>}
+
+              <div className={`lectures-split${selectedLecture ? ' is-split' : ''}`}>
+                <div className="detail-table">
+                  <div className="detail-table-head detail-cols-lectures">
+                    <span>LECTURE</span>
+                    <span>DATE</span>
+                    <span>STATUS</span>
+                  </div>
+                  {detailLoading && !lectures ? (
+                    <div className="detail-empty">Loading lectures...</div>
+                  ) : filteredLectures.length === 0 ? (
+                    <div className="detail-empty">No lectures found.</div>
+                  ) : (
+                    filteredLectures.map((lec) => {
+                      const isPresent = lec.attended || lec.attendance_waived;
+                      const hasVideo = hasVideoRecording(lec);
+                      const assets = getValidAssets(lec);
+                      const hasAssets = assets.length > 0;
+                      const kindClass =
+                        hasVideo && hasAssets
+                          ? ' is-both'
+                          : hasVideo
+                            ? ' is-video'
+                            : hasAssets
+                              ? ' is-assets'
+                              : '';
+                      const isSelected = selectedLecture?.hash === lec.hash;
+
+                      return (
+                        <button
+                          key={lec.hash}
+                          type="button"
+                          className={`detail-table-row detail-row-btn detail-cols-lectures lecture-row${kindClass}${isSelected ? ' is-selected' : ''}`}
+                          onClick={() => setSelectedLecture(lec)}
+                        >
+                          <div className="detail-cell-main">
+                            <span className="detail-row-title">{lec.title}</span>
+                            <span className="detail-row-sub">
+                              {lec.course.short_display_name || lec.course.title}
+                              {hasAssets ? ` · ${assets.length} file${assets.length > 1 ? 's' : ''}` : ''}
+                            </span>
+                          </div>
+                          <span className="detail-cell-muted">
+                            {formatShortDate(lec.start_timestamp)}
+                          </span>
+                          <span className={`detail-status${isPresent ? ' is-good' : ' is-missed'}`}>
+                            {lec.attendance_waived ? 'WAIVED' : isPresent ? 'ATTENDED' : 'ABSENT'}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <AnimatePresence>
+                  {selectedLecture && (
+                    <motion.aside
+                      key={selectedLecture.hash}
+                      className="lecture-inspector"
+                      initial={{ opacity: 0, x: 14 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: 14 }}
+                      transition={TACTILE_SPRING}
+                    >
+                      <div className="lecture-inspector-top">
+                        <span className="home-card-tag">
+                          {selectedLecture.course.short_display_name || selectedLecture.course.title}
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="Close lecture details"
+                          onClick={() => setSelectedLecture(null)}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+
+                      <h2 className="lecture-inspector-title">{selectedLecture.title}</h2>
+                      <p className="lecture-inspector-date">
+                        {formatShortDate(selectedLecture.start_timestamp)}
+                      </p>
+
+                      <button
+                        type="button"
+                        className="lecture-page-btn pressable"
+                        onClick={() =>
+                          openLectureWindow(
+                            selectedLecture.course.hash,
+                            selectedLecture.hash,
+                            selectedLecture.title
+                          ).catch(() => {})
+                        }
+                      >
+                        {hasVideoRecording(selectedLecture) ? (
+                          <Play size={14} />
+                        ) : (
+                          <ExternalLink size={14} />
+                        )}
+                        <span>Open Lecture Page</span>
+                      </button>
+
+                      <div className="lecture-inspector-divider" />
+
+                      <span className="home-card-tag">ASSETS</span>
+
+                      {(() => {
+                        const assets = getValidAssets(selectedLecture);
+                        if (assets.length === 0) {
+                          return (
+                            <p className="lecture-assets-empty">
+                              No assets available for download.
+                            </p>
+                          );
+                        }
+                        return (
+                          <div className="lecture-asset-list">
+                            {assets.map((asset) => {
+                              const name = getAssetName(asset);
+                              const url = getAssetUrl(asset);
+                              const size = formatFileSize(asset.file_size_in_bytes);
+                              return (
+                                <a
+                                  key={asset.hash}
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={asset.user_upload?.name || undefined}
+                                  className="lecture-asset-row pressable"
+                                >
+                                  <div className="lecture-asset-info">
+                                    <FileText size={15} className="lecture-asset-icon" />
+                                    <div className="lecture-asset-copy">
+                                      <span className="lecture-asset-name">{name}</span>
+                                      {size && <span className="lecture-asset-size">{size}</span>}
+                                    </div>
+                                  </div>
+                                  <Download size={15} className="lecture-asset-dl" />
+                                </a>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                    </motion.aside>
+                  )}
+                </AnimatePresence>
+              </div>
+
+```
+
+---
+
+### 6. `frontend/src/styling/home.css` (append lecture classification & split-pane styles)
 
 ```css
-.home-shell {
-  flex: 1;
+.lecture-legend {
   display: flex;
-  flex-direction: column;
-  padding: clamp(1.75rem, 4vw, 3rem) clamp(2rem, 5vw, 4rem);
-  background-color: var(--bg);
-  min-height: 0;
-  overflow-y: auto;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
 }
 
-.home-container {
-  width: 100%;
-  max-width: 1060px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
+.lecture-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--ink-tertiary);
 }
 
-.home-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding-bottom: 1.5rem;
-  border-bottom: 1px solid var(--hairline);
+.lecture-legend-item::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
 }
 
-.home-greeting {
-  font-family: var(--font-display);
-  font-size: clamp(2rem, 3.6vw, 2.85rem);
-  font-weight: 500;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
-  margin: 0;
-  color: var(--ink);
+.lecture-legend-item.is-video::before {
+  background-color: #8b5cf6;
 }
 
-.home-meta {
-  font-size: 0.9375rem;
-  color: var(--ink-secondary);
-  margin: 0;
+.lecture-legend-item.is-assets::before {
+  background-color: var(--accent);
 }
 
-.home-error {
-  padding: 10px 14px;
-  border-radius: var(--radius-control);
-  background-color: var(--danger-soft);
-  color: var(--danger);
-  font-size: 0.9rem;
-  align-self: flex-start;
+.lecture-legend-item.is-both::before {
+  background-color: #eab308;
 }
 
-.home-overview {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-
-.home-section-head {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.home-kicker {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: var(--accent);
-}
-
-.home-section-title {
-  font-family: var(--font-sans);
-  font-size: 1.35rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  margin: 0;
-  color: var(--ink);
-}
-
-.home-primary-grid {
+.lectures-split {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
+  align-items: start;
 }
 
-.home-card {
-  background-color: var(--bg-elevated);
+.lectures-split.is-split {
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+}
+
+.lecture-row {
+  border-left: 3px solid transparent;
+}
+
+.lecture-row.is-video {
+  border-left-color: #8b5cf6;
+  background-color: rgba(139, 92, 246, 0.08);
+}
+
+.lecture-row.is-assets {
+  border-left-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.lecture-row.is-both {
+  border-left-color: #eab308;
+  background-color: rgba(234, 179, 8, 0.1);
+}
+
+.lecture-row.is-selected {
+  outline: 1px solid var(--hairline-strong);
+  outline-offset: -1px;
+}
+
+.lecture-inspector {
+  position: sticky;
+  top: 1rem;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-panel);
-  padding: 1.5rem 1.75rem;
-  transition: border-color 180ms ease, background-color 180ms ease;
-}
-
-.home-card:hover {
-  border-color: var(--hairline-strong);
-}
-
-.home-gauge-card {
+  background-color: var(--bg-elevated);
+  padding: 1.35rem 1.5rem;
   display: flex;
   flex-direction: column;
+  gap: 0.85rem;
+}
+
+.lecture-inspector-top {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 0.75rem;
 }
 
-.home-card-top {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.home-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.home-card-chevron {
-  color: var(--ink-tertiary);
-}
-
-.home-card-tag {
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: var(--ink-tertiary);
-}
-
-.home-gauge-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 0.35rem;
-}
-
-.home-gauge-svg {
-  display: block;
-  overflow: visible;
-}
-
-.home-gauge-tick {
-  stroke: var(--hairline-strong);
-  stroke-width: 1.25;
-  stroke-linecap: round;
-}
-
-.home-gauge-track {
-  stroke: var(--bg-subtle);
-}
-
-.home-gauge-knob {
-  fill: var(--bg-elevated);
-  stroke: var(--ink);
-  stroke-width: 2.5;
-}
-
-.home-gauge-value {
-  position: absolute;
-  bottom: 12px;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
+.lecture-inspector-title {
   font-family: var(--font-display);
-  color: var(--ink);
-}
-
-.home-gauge-value.is-compact {
-  bottom: 8px;
-}
-
-.home-gauge-number {
-  font-size: 2.75rem;
-  line-height: 1;
+  font-size: 1.25rem;
   font-weight: 500;
-  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin: 0;
+  color: var(--ink);
+  word-break: break-word;
 }
 
-.home-gauge-value.is-compact .home-gauge-number {
-  font-size: 1.45rem;
-}
-
-.home-gauge-unit {
-  font-size: 1.15rem;
-  color: var(--ink-secondary);
-}
-
-.home-gauge-value.is-compact .home-gauge-unit {
-  font-size: 0.8rem;
-}
-
-.home-card-sub {
-  margin: 0.15rem 0 0;
-  font-size: 0.875rem;
-  color: var(--ink-tertiary);
-}
-
-.home-strip-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1.8fr) 1px minmax(220px, 0.9fr);
-  align-items: center;
-  gap: 1.75rem;
-}
-
-.home-strip-contests {
-  display: flex;
-  flex-direction: column;
-  gap: 1.1rem;
-}
-
-.home-strip-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.home-strip-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.home-strip-desc {
+.lecture-inspector-date {
+  margin: -0.35rem 0 0;
   font-size: 0.85rem;
   color: var(--ink-tertiary);
 }
 
-.home-strip-stats {
+.lecture-page-btn {
+  width: 100%;
+  height: 42px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
+  justify-content: center;
+  gap: 8px;
 }
 
-.home-strip-ratio {
-  font-size: 0.9rem;
-  color: var(--ink-secondary);
+.lecture-page-btn:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--accent-line);
 }
 
-.home-strip-sep {
-  width: 14px;
+.lecture-inspector-divider {
   height: 1px;
-  background-color: var(--hairline-strong);
-}
-
-.home-strip-pct {
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.home-progress-track {
-  width: 100%;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-subtle);
-  overflow: hidden;
-}
-
-.home-progress-fill {
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, var(--accent), var(--warm-glint));
-}
-
-.home-strip-divider {
-  width: 1px;
-  height: 76px;
   background-color: var(--hairline);
+  margin: 0.25rem 0;
 }
 
-.home-strip-quizzes {
+.lecture-assets-empty {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-tertiary);
+}
+
+.lecture-asset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lecture-asset-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--hairline);
+  background-color: var(--bg);
+  color: var(--ink);
+  text-decoration: none;
 }
 
-.home-quiz-meta {
+.lecture-asset-row:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--accent-line);
+}
+
+.lecture-asset-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lecture-asset-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.lecture-asset-copy {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 2px;
+  min-width: 0;
 }
 
-.home-quiz-ratio {
-  font-size: 0.9rem;
+.lecture-asset-name {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.lecture-asset-size {
+  font-size: 0.75rem;
+  color: var(--ink-tertiary);
+}
+
+.lecture-asset-dl {
   color: var(--ink-secondary);
+  flex-shrink: 0;
 }
 
-@media (max-width: 820px) {
-  .home-primary-grid {
+@media (max-width: 900px) {
+  .lectures-split.is-split {
     grid-template-columns: 1fr;
-  }
-
-  .home-strip-card {
-    grid-template-columns: 1fr;
-  }
-
-  .home-strip-divider {
-    width: 100%;
-    height: 1px;
   }
 }
 
 ```
-
-Once you verify that switching semesters in the top bar updates all four live metrics (`Lectures`, `My Assignments`, `Contests`, and `Quizzes`), let me know what you want to wire next—either clicking into the **Lectures** detail view or adding the **Timetable / Skip Calculator**.

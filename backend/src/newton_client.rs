@@ -9,8 +9,9 @@ use crate::config::{
     NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET, NEWTON_LOGIN_URL, USER_AGENT,
 };
 use crate::models::{
-    AcademicMetric, AuthSession, BatchPerformanceMetrics, DegreeBatch, NewtonLoginResponse,
-    NewtonMeResponse, NewtonMessageResponse, SubjectStub,
+    AcademicMetric, AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics,
+    ContestItem, DegreeBatch, LectureItem, NewtonLoginResponse, NewtonMeResponse,
+    NewtonMessageResponse, SubjectStub,
 };
 
 pub struct NewtonClient {
@@ -511,6 +512,362 @@ impl NewtonClient {
             quizzes: Self::build_metric(quiz_completed, quiz_total),
             contests: Self::build_metric(contest_completed, contest_total),
         })
+    }
+
+    fn bearer_headers(access_token: &str) -> Result<HeaderMap, String> {
+        let mut headers = HeaderMap::new();
+        headers.insert(UA_HEADER, HeaderValue::from_static(USER_AGENT));
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        let bearer = HeaderValue::from_str(&format!("Bearer {}", access_token))
+            .map_err(|_| "Invalid token format".to_string())?;
+        headers.insert(AUTHORIZATION, bearer);
+        Ok(headers)
+    }
+
+    async fn fetch_lectures_page(
+        http: Client,
+        access_token: String,
+        batch_hash: String,
+        offset: usize,
+    ) -> Result<(Vec<LectureItem>, usize), String> {
+        let headers = Self::bearer_headers(&access_token)?;
+        let url = format!(
+            "{}/api/v2/course/h/{}/lecture/all/?limit=100&offset={}",
+            NEWTON_BASE_URL, batch_hash, offset
+        );
+        let response = http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if response.status().as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        if !response.status().is_success() {
+            return Err(format!("Lectures fetch failed (HTTP {})", response.status().as_u16()));
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("Invalid lectures payload: {}", e))?;
+
+        let count = data.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let results: Vec<LectureItem> = data
+            .get("results")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+
+        Ok((results, count))
+    }
+
+    pub async fn fetch_all_lectures(
+        &self,
+        access_token: &str,
+        batch_hash: &str,
+    ) -> Result<Vec<LectureItem>, String> {
+        let (mut all, count) = Self::fetch_lectures_page(
+            self.http.clone(),
+            access_token.to_string(),
+            batch_hash.to_string(),
+            0,
+        )
+        .await?;
+
+        if count > 100 {
+            let mut handles = Vec::new();
+            let mut offset = 100;
+            while offset < count {
+                let http = self.http.clone();
+                let token = access_token.to_string();
+                let hash = batch_hash.to_string();
+                handles.push(tokio::spawn(async move {
+                    Self::fetch_lectures_page(http, token, hash, offset).await
+                }));
+                offset += 100;
+            }
+
+            for handle in handles {
+                if let Ok(Ok((mut page, _))) = handle.await {
+                    all.append(&mut page);
+                }
+            }
+        }
+
+        all.sort_by(|a, b| b.start_timestamp.cmp(&a.start_timestamp));
+        Ok(all)
+    }
+
+    pub async fn fetch_assignments(
+        &self,
+        access_token: &str,
+        batch_hash: &str,
+    ) -> Result<Vec<AssignmentItem>, String> {
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v2/course/h/{}/assignment/all/?limit=50&offset=0&attempt_statuses=&difficulty_types=&filter_topic_slugs=",
+            NEWTON_BASE_URL, batch_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if response.status().as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        if !response.status().is_success() {
+            return Err(format!("Assignments fetch failed (HTTP {})", response.status().as_u16()));
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("Invalid assignments payload: {}", e))?;
+
+        let results: Vec<AssignmentItem> = data
+            .get("results")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+
+        Ok(results)
+    }
+
+    pub async fn fetch_assessments(
+        &self,
+        access_token: &str,
+        batch_hash: &str,
+    ) -> Result<Vec<AssessmentItem>, String> {
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v2/course/h/{}/assessment/all/?limit=50&offset=0&attempt_statuses=&filter_topic_slugs=&sub_types=",
+            NEWTON_BASE_URL, batch_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if response.status().as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        if !response.status().is_success() {
+            return Err(format!("Assessments fetch failed (HTTP {})", response.status().as_u16()));
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("Invalid assessments payload: {}", e))?;
+
+        let results: Vec<AssessmentItem> = data
+            .get("results")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+
+        Ok(results)
+    }
+
+    pub async fn fetch_contests(
+        &self,
+        access_token: &str,
+        batch_hash: &str,
+    ) -> Result<Vec<ContestItem>, String> {
+        let headers_a = Self::bearer_headers(access_token)?;
+        let headers_b = Self::bearer_headers(access_token)?;
+
+        let assignment_url = format!(
+            "{}/api/v2/course/h/{}/assignment/all/?limit=100&offset=0&attempt_statuses=&difficulty_types=&filter_topic_slugs=&is_contest=true",
+            NEWTON_BASE_URL, batch_hash
+        );
+        let quiz_url = format!(
+            "{}/api/v2/course/h/{}/assessment/all/?limit=100&offset=0&attempt_statuses=&filter_topic_slugs=&is_contest=true&sub_types=",
+            NEWTON_BASE_URL, batch_hash
+        );
+
+        let http_a = self.http.clone();
+        let http_b = self.http.clone();
+        let assign_task =
+            tokio::spawn(async move { http_a.get(assignment_url).headers(headers_a).send().await });
+        let quiz_task =
+            tokio::spawn(async move { http_b.get(quiz_url).headers(headers_b).send().await });
+
+        let assign_res = assign_task
+            .await
+            .map_err(|e| format!("Task join error: {}", e))?
+            .map_err(|e| format!("Network error: {}", e))?;
+        let quiz_res = quiz_task
+            .await
+            .map_err(|e| format!("Task join error: {}", e))?
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if assign_res.status().as_u16() == 401 || quiz_res.status().as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        if !assign_res.status().is_success() {
+            return Err(format!(
+                "Assignment contests fetch failed (HTTP {})",
+                assign_res.status().as_u16()
+            ));
+        }
+        if !quiz_res.status().is_success() {
+            return Err(format!(
+                "Quiz contests fetch failed (HTTP {})",
+                quiz_res.status().as_u16()
+            ));
+        }
+
+        let assign_data: serde_json::Value = assign_res
+            .json()
+            .await
+            .map_err(|e| format!("Invalid assignment contests payload: {}", e))?;
+        let quiz_data: serde_json::Value = quiz_res
+            .json()
+            .await
+            .map_err(|e| format!("Invalid quiz contests payload: {}", e))?;
+
+        let mut contests: Vec<ContestItem> = Vec::new();
+
+        if let Some(raw_list) = assign_data.get("results").and_then(|v| v.as_array()) {
+            for item in raw_list {
+                let Some(hash) = item.get("hash").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let course_hash = item
+                    .get("course")
+                    .and_then(|c| c.get("hash").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
+                let title = item
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Contest")
+                    .to_string();
+                let course_name = item
+                    .get("course")
+                    .and_then(|c| {
+                        c.get("short_display_name")
+                            .or_else(|| c.get("title"))
+                            .and_then(|v| v.as_str())
+                    })
+                    .unwrap_or("")
+                    .to_string();
+
+                let questions = item
+                    .get("assignment_questions")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+
+                let mut earned = 0.0;
+                let mut total = 0.0;
+                let mut attempted = false;
+                let mut first_deadline: Option<String> = None;
+
+                for q in &questions {
+                    let q_earned = q.get("earned_points").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let q_total = q.get("earnable_points").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let status = q.get("attempt_status").and_then(|v| v.as_i64()).unwrap_or(1);
+
+                    earned += q_earned;
+                    total += q_total;
+                    if status >= 2 || q_earned > 0.0 {
+                        attempted = true;
+                    }
+                    if first_deadline.is_none() {
+                        first_deadline = q
+                            .get("deadline")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string());
+                    }
+                }
+
+                let date = first_deadline.or_else(|| {
+                    item.get("start_timestamp")
+                        .and_then(|v| v.as_i64())
+                        .map(|ts| ts.to_string())
+                });
+
+                contests.push(ContestItem {
+                    hash: hash.to_string(),
+                    course_hash,
+                    kind: "assignment".to_string(),
+                    title,
+                    course_name,
+                    date,
+                    attempted,
+                    earned,
+                    total,
+                });
+            }
+        }
+
+        if let Some(raw_list) = quiz_data.get("results").and_then(|v| v.as_array()) {
+            for item in raw_list {
+                let Some(hash) = item.get("hash").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let course_hash = item
+                    .get("course")
+                    .and_then(|c| c.get("hash").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
+                let title = item
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Quiz Contest")
+                    .to_string();
+                let course_name = item
+                    .get("course")
+                    .and_then(|c| {
+                        c.get("short_display_name")
+                            .or_else(|| c.get("title"))
+                            .and_then(|v| v.as_str())
+                    })
+                    .unwrap_or("")
+                    .to_string();
+
+                let mapping = item.get("course_user_assessment_mapping");
+                let attempted = mapping
+                    .and_then(|m| m.get("completed").and_then(|v| v.as_bool()))
+                    .unwrap_or(false);
+
+                let earned = mapping
+                    .and_then(|m| m.get("solved_question_count").and_then(|v| v.as_f64()))
+                    .unwrap_or(0.0);
+                let total = mapping
+                    .and_then(|m| m.get("total_question_count").and_then(|v| v.as_f64()))
+                    .unwrap_or(0.0);
+
+                let date = item
+                    .get("start_timestamp")
+                    .or_else(|| item.get("end_timestamp"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+
+                contests.push(ContestItem {
+                    hash: hash.to_string(),
+                    course_hash,
+                    kind: "quiz".to_string(),
+                    title,
+                    course_name,
+                    date,
+                    attempted,
+                    earned,
+                    total,
+                });
+            }
+        }
+
+        Ok(contests)
     }
 
     async fn execute_login(&self, payload: serde_json::Value) -> Result<AuthSession, String> {

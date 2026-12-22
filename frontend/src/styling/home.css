@@ -307,3 +307,238 @@
     height: 1px;
   }
 }
+
+.home-view-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.home-card-clickable {
+  width: 100%;
+  text-align: left;
+}
+
+.home-strip-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+  width: 100%;
+}
+
+.detail-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.detail-back {
+  align-self: flex-start;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  margin-bottom: 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+}
+
+.detail-back:hover {
+  color: var(--ink);
+}
+
+.detail-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.detail-banner-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.detail-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.detail-banner-stat {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.detail-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.detail-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.detail-pill {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.825rem;
+  font-weight: 500;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.detail-pill:hover {
+  color: var(--ink);
+  background-color: var(--bg-hover);
+}
+
+.detail-pill.is-active {
+  color: var(--ink);
+  background-color: var(--bg-elevated);
+  border-color: var(--hairline-strong);
+}
+
+.detail-count {
+  font-size: 0.825rem;
+  color: var(--ink-tertiary);
+}
+
+.detail-table {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background-color: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.detail-table-head {
+  display: grid;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.85rem 1.35rem;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ink-tertiary);
+}
+
+.detail-table-row {
+  display: grid;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.35rem;
+  border-bottom: 1px solid var(--hairline);
+  width: 100%;
+  text-align: left;
+}
+
+.detail-table-row:last-child {
+  border-bottom: none;
+}
+
+.detail-row-btn {
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  background: transparent;
+  color: inherit;
+  transition: background-color 140ms ease;
+}
+
+.detail-row-btn:last-child {
+  border-bottom: none;
+}
+
+.detail-row-btn:hover {
+  background-color: var(--bg-hover);
+}
+
+.detail-cols-lectures {
+  grid-template-columns: minmax(0, 2.2fr) minmax(100px, 0.8fr) 110px;
+}
+
+.detail-cols-assignments {
+  grid-template-columns: minmax(0, 2.2fr) minmax(100px, 0.8fr) 115px 90px;
+}
+
+.detail-cell-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.detail-row-title {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.detail-inline-icon {
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.detail-row-sub {
+  font-size: 0.8rem;
+  color: var(--ink-tertiary);
+}
+
+.detail-cell-muted {
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+}
+
+.detail-status {
+  justify-self: start;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline);
+}
+
+.detail-status.is-good {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.detail-status.is-pending {
+  color: var(--ink-secondary);
+  background-color: var(--bg-subtle);
+}
+
+.detail-status.is-missed {
+  color: var(--danger);
+  background-color: var(--danger-soft);
+  border-color: transparent;
+}
+
+.detail-empty {
+  padding: 2.5rem 1.35rem;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--ink-tertiary);
+}

@@ -70,6 +70,133 @@ export function fetchBatchPerformance(
   });
 }
 
+export interface CourseRef {
+  hash: string;
+  title: string;
+  short_display_name: string;
+}
+
+export interface LectureAsset {
+  hash: string;
+  asset_type?: number | null;
+  user_upload?: {
+    hash?: string | null;
+    url?: string | null;
+    name?: string | null;
+  } | null;
+  link_url?: string | null;
+  file_size_in_bytes?: number | null;
+  label?: string | null;
+  order?: number | null;
+}
+
+export interface LectureItem {
+  hash: string;
+  course: CourseRef;
+  title: string;
+  start_timestamp: string;
+  end_timestamp: string;
+  attended: boolean;
+  attendance_waived: boolean;
+  lecture_assets: LectureAsset[];
+}
+
+export interface AssignmentQuestion {
+  hash: string;
+  question_title: string;
+  difficulty_type?: number | null;
+  attempt_status: number;
+  earnable_points?: number | null;
+  earned_points?: number | null;
+  deadline?: string | null;
+  topics: string[];
+}
+
+export interface AssignmentItem {
+  hash: string;
+  title: string;
+  course: CourseRef;
+  assignment_questions: AssignmentQuestion[];
+  start_timestamp?: string | number | null;
+  end_timestamp?: string | number | null;
+}
+
+export interface AssessmentItem {
+  hash: string;
+  title: string;
+  course: CourseRef;
+  start_timestamp?: string | null;
+  end_timestamp?: string | null;
+  course_user_assessment_mapping?: {
+    attempt?: number | null;
+    completed: boolean;
+    late_completed?: boolean | null;
+    marks?: number | null;
+    solved_question_count?: number | null;
+    total_question_count?: number | null;
+  } | null;
+}
+
+export interface ContestItem {
+  hash: string;
+  course_hash: string;
+  kind: 'assignment' | 'quiz';
+  title: string;
+  course_name: string;
+  date?: string | null;
+  attempted: boolean;
+  earned: number;
+  total: number;
+}
+
+export function fetchAllLectures(
+  accessToken: string,
+  batchHash: string
+): Promise<LectureItem[]> {
+  return invoke<LectureItem[]>('fetch_all_lectures', { accessToken, batchHash });
+}
+
+export function fetchAssignments(
+  accessToken: string,
+  batchHash: string
+): Promise<AssignmentItem[]> {
+  return invoke<AssignmentItem[]>('fetch_assignments', { accessToken, batchHash });
+}
+
+export function fetchAssessments(
+  accessToken: string,
+  batchHash: string
+): Promise<AssessmentItem[]> {
+  return invoke<AssessmentItem[]>('fetch_assessments', { accessToken, batchHash });
+}
+
+export function fetchContests(
+  accessToken: string,
+  batchHash: string
+): Promise<ContestItem[]> {
+  return invoke<ContestItem[]>('fetch_contests', { accessToken, batchHash });
+}
+
+export function openAssignmentWindow(
+  courseHash: string,
+  assignmentHash: string,
+  title: string
+): Promise<void> {
+  return invoke<void>('open_assignment_window', {
+    courseHash,
+    assignmentHash,
+    title,
+  });
+}
+
+export function openQuizWindow(
+  courseHash: string,
+  assessmentHash: string,
+  title: string
+): Promise<void> {
+  return invoke<void>('open_quiz_window', { courseHash, assessmentHash, title });
+}
+
 export async function subscribeSsoEvents(
   onSuccess: (session: AuthSession) => void,
   onError: (message: string) => void

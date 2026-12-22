@@ -81,3 +81,95 @@ pub struct BatchPerformanceMetrics {
     pub quizzes: AcademicMetric,
     pub contests: AcademicMetric,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CourseRef {
+    pub hash: String,
+    pub title: String,
+    pub short_display_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LectureAssetUpload {
+    pub hash: Option<String>,
+    pub url: Option<String>,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LectureAsset {
+    pub hash: String,
+    pub asset_type: Option<i64>,
+    pub user_upload: Option<LectureAssetUpload>,
+    pub link_url: Option<String>,
+    pub file_size_in_bytes: Option<u64>,
+    pub label: Option<String>,
+    pub order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LectureItem {
+    pub hash: String,
+    pub course: CourseRef,
+    pub title: String,
+    pub start_timestamp: String,
+    pub end_timestamp: String,
+    pub attended: bool,
+    pub attendance_waived: bool,
+    pub lecture_assets: Vec<LectureAsset>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssignmentQuestion {
+    pub hash: String,
+    pub question_title: String,
+    pub difficulty_type: Option<i64>,
+    pub attempt_status: i64,
+    pub earnable_points: Option<f64>,
+    pub earned_points: Option<f64>,
+    pub deadline: Option<String>,
+    pub topics: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssignmentItem {
+    pub hash: String,
+    pub title: String,
+    pub course: CourseRef,
+    pub assignment_questions: Vec<AssignmentQuestion>,
+    pub start_timestamp: Option<serde_json::Value>,
+    pub end_timestamp: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssessmentMapping {
+    pub attempt: Option<i64>,
+    pub completed: bool,
+    pub late_completed: Option<bool>,
+    pub marks: Option<f64>,
+    pub solved_question_count: Option<i64>,
+    pub total_question_count: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssessmentItem {
+    pub hash: String,
+    pub title: String,
+    pub course: CourseRef,
+    pub start_timestamp: Option<String>,
+    pub end_timestamp: Option<String>,
+    pub course_user_assessment_mapping: Option<AssessmentMapping>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContestItem {
+    pub hash: String,
+    pub course_hash: String,
+    pub kind: String,
+    pub title: String,
+    pub course_name: String,
+    pub date: Option<String>,
+    pub attempted: bool,
+    pub earned: f64,
+    pub total: f64,
+}
