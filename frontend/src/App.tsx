@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
-import { WindowBar } from './components/WindowBar';
+import { WindowBar, type NavTab } from './components/WindowBar';
 import { ThemeTransition, type TransitionOrigin } from './components/ThemeTransition';
 import { LoginScreen } from './screens/LoginScreen';
 import { HomeScreen } from './screens/HomeScreen';
+import { AcademicsScreen } from './screens/AcademicsScreen';
 import { applyTheme, readInitialTheme, type ThemeMode } from './configuration/theme';
 import {
   clearStoredSession,
@@ -27,6 +28,7 @@ import {
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [session, setSession] = useState<AuthSession | null>(readStoredSession);
   const [themeTransition, setThemeTransition] = useState<{
     targetTheme: ThemeMode;
@@ -46,6 +48,7 @@ export function App() {
     clearStoredSession();
     clearSelectedBatchHash();
     setSession(null);
+    setActiveTab('home');
     setBatches([]);
     setSelectedBatchHashState(null);
     setBatchError(null);
@@ -156,6 +159,8 @@ export function App() {
       <div className="app-root">
         <WindowBar
           session={session}
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
           theme={theme}
           batches={batches}
           selectedBatchHash={selectedBatchHash}
@@ -165,11 +170,15 @@ export function App() {
           onSignOut={handleSignOut}
         />
         {session ? (
-          <HomeScreen
-            session={session}
-            activeBatch={activeBatch}
-            batchError={batchError}
-          />
+          activeTab === 'academics' ? (
+            <AcademicsScreen session={session} activeBatch={activeBatch} />
+          ) : (
+            <HomeScreen
+              session={session}
+              activeBatch={activeBatch}
+              batchError={batchError}
+            />
+          )
         ) : (
           <LoginScreen
             onAuthenticated={handleAuthenticated}

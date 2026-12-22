@@ -9,8 +9,12 @@ import { TACTILE_SPRING } from '../configuration/motion';
 import { detectSemester, type DegreeBatch } from '../services/semester';
 import type { AuthSession } from '../services/session';
 
+export type NavTab = 'home' | 'academics';
+
 interface WindowBarProps {
   session: AuthSession | null;
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
   theme: ThemeMode;
   batches: DegreeBatch[];
   selectedBatchHash: string | null;
@@ -20,10 +24,15 @@ interface WindowBarProps {
   onSignOut: () => void;
 }
 
-const NAV_ITEMS = [{ id: 'home', label: 'Home' }] as const;
+const NAV_ITEMS: { id: NavTab; label: string }[] = [
+  { id: 'home', label: 'Home' },
+  { id: 'academics', label: 'Academics' },
+];
 
 export function WindowBar({
   session,
+  activeTab,
+  onSelectTab,
   theme,
   batches,
   selectedBatchHash,
@@ -101,6 +110,7 @@ export function WindowBar({
             type="button"
             className="window-brand pressable"
             aria-label="Go to Home"
+            onClick={() => onSelectTab('home')}
           >
             <BrandMark size={20} />
             <span className="portal-brand-text">
@@ -112,13 +122,14 @@ export function WindowBar({
 
         <nav className="portal-nav" aria-label="Primary">
           {NAV_ITEMS.map((item) => {
-            const isActive = true;
+            const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 className={`portal-nav-link${isActive ? ' is-active' : ''}`}
                 aria-current={isActive ? 'page' : undefined}
+                onClick={() => onSelectTab(item.id)}
               >
                 {isActive && (
                   <motion.span
@@ -210,13 +221,14 @@ export function WindowBar({
 
       <nav className="portal-mobile-nav" aria-label="Primary mobile">
         {NAV_ITEMS.map((item) => {
-          const isActive = true;
+          const isActive = activeTab === item.id;
           return (
             <button
               key={item.id}
               type="button"
               className={`portal-nav-link${isActive ? ' is-active' : ''}`}
               aria-current={isActive ? 'page' : undefined}
+              onClick={() => onSelectTab(item.id)}
             >
               {isActive && (
                 <motion.span
