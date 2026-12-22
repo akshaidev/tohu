@@ -1,9 +1,14 @@
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
 use reqwest::header::{
-    HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, ORIGIN, REFERER,
-    USER_AGENT as UA_HEADER,
+    HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_TYPE, ORIGIN,
+    REFERER, USER_AGENT as UA_HEADER,
 };
 use reqwest::Client;
 use serde_json::json;
+use url::Url;
 
 use crate::config::{
     NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET, NEWTON_LOGIN_URL, USER_AGENT,
@@ -870,6 +875,79 @@ impl NewtonClient {
         Ok(contests)
     }
 
+    pub async fn download_asset(
+        &self,
+        url: &str,
+        preferred_name: Option<&str>,
+    ) -> Result<String, String> {
+        let parsed = Url::parse(url).map_err(|e| format!("Invalid asset URL: {}", e))?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err("Only http and https URLs can be downloaded".to_string());
+        }
+
+        let response = self
+            .http
+            .get(parsed.clone())
+            .header(UA_HEADER, HeaderValue::from_static(USER_AGENT))
+            .header(ACCEPT, HeaderValue::from_static("*/*"))
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if !response.status().is_success() {
+            return Err(format!(
+                "Download failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+
+        let header_filename = response
+            .headers()
+            .get(CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_disposition_filename);
+
+        let url_filename = parsed
+            .path_segments()
+            .and_then(|segments| segments.filter(|s| !s.is_empty()).next_back())
+            .map(decode_percent);
+
+        let mut base_name = preferred_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or(header_filename)
+            .or_else(|| url_filename.clone())
+            .map(|s| sanitize_filename(&s))
+            .unwrap_or_else(|| "lecture-asset".to_string());
+
+        if split_stem_and_ext(&base_name).1.is_none() {
+            if let Some(ext) = url_filename.as_deref().and_then(|u| split_stem_and_ext(u).1) {
+                base_name = format!("{}.{}", base_name, ext);
+            }
+        }
+        base_name = truncate_filename(&base_name, 180);
+
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| "Could not resolve home directory".to_string())?;
+        let downloads_dir = PathBuf::from(home).join("Downloads");
+        fs::create_dir_all(&downloads_dir)
+            .map_err(|e| format!("Failed to access Downloads folder: {}", e))?;
+
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| format!("Failed to read asset bytes: {}", e))?;
+
+        let (dest, mut file) = create_unique_file(&downloads_dir, &base_name)?;
+        if let Err(e) = file.write_all(&bytes) {
+            let _ = fs::remove_file(&dest);
+            return Err(format!("Failed to save file: {}", e));
+        }
+
+        Ok(dest.to_string_lossy().into_owned())
+    }
+
     async fn execute_login(&self, payload: serde_json::Value) -> Result<AuthSession, String> {
         let response = self
             .http
@@ -907,4 +985,133 @@ impl NewtonClient {
         )
         .await
     }
+}
+
+fn decode_percent(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn parse_content_disposition_filename(header_val: &str) -> Option<String> {
+    let mut fallback: Option<String> = None;
+    for part in header_val.split(';') {
+        let trimmed = part.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix("filename*=") {
+            let value = &trimmed[trimmed.len() - rest.len()..];
+            let cleaned = value
+                .strip_prefix("UTF-8''")
+                .or_else(|| value.strip_prefix("utf-8''"))
+                .unwrap_or(value)
+                .trim_matches('"');
+            let decoded = decode_percent(cleaned);
+            if !decoded.trim().is_empty() {
+                return Some(decoded);
+            }
+        } else if let Some(rest) = lower.strip_prefix("filename=") {
+            let value = &trimmed[trimmed.len() - rest.len()..];
+            let cleaned = value.trim_matches('"').trim();
+            if !cleaned.is_empty() {
+                fallback = Some(cleaned.to_string());
+            }
+        }
+    }
+    fallback
+}
+
+fn sanitize_filename(raw: &str) -> String {
+    let mut cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| match c {
+            '/' | '\\' | ':' => '_',
+            other => other,
+        })
+        .collect();
+    cleaned = cleaned.trim().trim_start_matches('.').trim().to_string();
+    if cleaned.is_empty() {
+        "lecture-asset".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn split_stem_and_ext(name: &str) -> (&str, Option<&str>) {
+    if let Some(dot) = name.rfind('.') {
+        let stem = &name[..dot];
+        let ext = &name[dot + 1..];
+        if !stem.is_empty()
+            && !ext.is_empty()
+            && ext.len() <= 10
+            && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return (stem, Some(ext));
+        }
+    }
+    (name, None)
+}
+
+fn truncate_filename(name: &str, max_bytes: usize) -> String {
+    if name.len() <= max_bytes {
+        return name.to_string();
+    }
+    let (stem, ext) = split_stem_and_ext(name);
+    let suffix = ext.map(|e| format!(".{}", e)).unwrap_or_default();
+    let budget = max_bytes.saturating_sub(suffix.len()).max(1);
+    let mut end = 0;
+    for (idx, ch) in stem.char_indices() {
+        if idx + ch.len_utf8() > budget {
+            break;
+        }
+        end = idx + ch.len_utf8();
+    }
+    let truncated = stem[..end].trim_end();
+    if truncated.is_empty() {
+        format!("lecture-asset{}", suffix)
+    } else {
+        format!("{}{}", truncated, suffix)
+    }
+}
+
+fn create_unique_file(dir: &Path, filename: &str) -> Result<(PathBuf, File), String> {
+    let (stem, ext) = split_stem_and_ext(filename);
+    let ext_suffix = ext.map(|e| format!(".{}", e)).unwrap_or_default();
+
+    for idx in 0..=9999 {
+        let candidate_name = if idx == 0 {
+            filename.to_string()
+        } else {
+            format!("{} ({}){}", stem, idx, ext_suffix)
+        };
+        let path = dir.join(candidate_name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(format!("Failed to create file in Downloads: {}", err)),
+        }
+    }
+
+    Err("Could not allocate a unique filename in Downloads".to_string())
 }

@@ -116,6 +116,9 @@ pub struct LectureItem {
     pub end_timestamp: String,
     pub attended: bool,
     pub attendance_waived: bool,
+    #[serde(default)]
+    pub total_recording_duration: Option<serde_json::Value>,
+    #[serde(default)]
     pub lecture_assets: Vec<LectureAsset>,
 }
 

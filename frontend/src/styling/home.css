@@ -542,3 +542,237 @@
   font-size: 0.9rem;
   color: var(--ink-tertiary);
 }
+
+.lecture-legend {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.lecture-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--ink-tertiary);
+}
+
+.lecture-legend-item::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+
+.lecture-legend-item.is-video::before {
+  background-color: #8b5cf6;
+}
+
+.lecture-legend-item.is-assets::before {
+  background-color: var(--accent);
+}
+
+.lecture-legend-item.is-both::before {
+  background-color: #eab308;
+}
+
+.lectures-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.lectures-split.is-split {
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.85fr);
+}
+
+.lecture-row {
+  border-left: 3px solid transparent;
+}
+
+.lecture-row.is-video {
+  border-left-color: #8b5cf6;
+  background-color: rgba(139, 92, 246, 0.08);
+}
+
+.lecture-row.is-assets {
+  border-left-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.lecture-row.is-both {
+  border-left-color: #eab308;
+  background-color: rgba(234, 179, 8, 0.1);
+}
+
+.lecture-row.is-selected {
+  outline: 1px solid var(--hairline-strong);
+  outline-offset: -1px;
+}
+
+.lecture-inspector {
+  position: sticky;
+  top: 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-panel);
+  background-color: var(--bg-elevated);
+  padding: 1.35rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.lecture-inspector-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.lecture-inspector-title {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.25;
+  margin: 0;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.lecture-inspector-date {
+  margin: -0.35rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-tertiary);
+}
+
+.lecture-page-btn {
+  width: 100%;
+  height: 42px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--bg);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lecture-page-btn:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--accent-line);
+}
+
+.lecture-inspector-divider {
+  height: 1px;
+  background-color: var(--hairline);
+  margin: 0.25rem 0;
+}
+
+.lecture-assets-empty {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--ink-tertiary);
+}
+
+.lecture-asset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lecture-asset-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--hairline);
+  background-color: var(--bg);
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.lecture-asset-row:disabled {
+  cursor: wait;
+  opacity: 0.78;
+}
+
+.lecture-asset-row:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--accent-line);
+}
+
+.lecture-asset-row.is-saved {
+  border-color: var(--accent-line);
+}
+
+.lecture-asset-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lecture-asset-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.lecture-asset-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lecture-asset-name {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.lecture-asset-size {
+  font-size: 0.75rem;
+  color: var(--ink-tertiary);
+}
+
+.lecture-asset-dl {
+  color: var(--ink-secondary);
+  flex-shrink: 0;
+}
+
+.lecture-asset-dl.is-saved {
+  color: var(--accent);
+}
+
+.lecture-asset-dl.is-spinning {
+  animation: tohu-spin 0.85s linear infinite;
+}
+
+.lecture-asset-error {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+
+@keyframes tohu-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .lectures-split.is-split {
+    grid-template-columns: 1fr;
+  }
+}

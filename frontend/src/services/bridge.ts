@@ -98,6 +98,7 @@ export interface LectureItem {
   end_timestamp: string;
   attended: boolean;
   attendance_waived: boolean;
+  total_recording_duration?: number | string | null;
   lecture_assets: LectureAsset[];
 }
 
@@ -195,6 +196,36 @@ export function openQuizWindow(
   title: string
 ): Promise<void> {
   return invoke<void>('open_quiz_window', { courseHash, assessmentHash, title });
+}
+
+export function openLectureWindow(
+  courseHash: string,
+  lectureHash: string,
+  title: string
+): Promise<void> {
+  return invoke<void>('open_lecture_window', {
+    courseHash,
+    lectureHash,
+    title,
+  });
+}
+
+export function downloadLectureAsset(
+  url: string,
+  preferredName?: string | null
+): Promise<string> {
+  return invoke<string>('download_lecture_asset', {
+    url,
+    preferredName: preferredName ?? null,
+  });
+}
+
+export function openExternalUrl(url: string): Promise<void> {
+  return invoke<void>('open_external_url', { url });
+}
+
+export function revealFileInFinder(path: string): Promise<void> {
+  return invoke<void>('reveal_file_in_finder', { path });
 }
 
 export async function subscribeSsoEvents(

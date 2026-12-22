@@ -1,19 +1,34 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ChevronRight, ExternalLink } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  FileText,
+  Loader2,
+  Play,
+  X,
+} from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import {
+  downloadLectureAsset,
   fetchAllLectures,
   fetchAssessments,
   fetchAssignments,
   fetchBatchPerformance,
   fetchContests,
   openAssignmentWindow,
+  openExternalUrl,
+  openLectureWindow,
   openQuizWindow,
+  revealFileInFinder,
   type AssessmentItem,
   type AssignmentItem,
   type BatchPerformanceMetrics,
   type ContestItem,
+  type LectureAsset,
   type LectureItem,
 } from '../services/bridge';
 import type { DegreeBatch } from '../services/semester';
@@ -158,6 +173,36 @@ function ArcGauge({ percent, compact = false, loading = false, gradientId }: Arc
   );
 }
 
+function hasVideoRecording(lecture: LectureItem): boolean {
+  return (
+    lecture.total_recording_duration !== null &&
+    lecture.total_recording_duration !== undefined &&
+    lecture.total_recording_duration !== ''
+  );
+}
+
+function getValidAssets(lecture: LectureItem): LectureAsset[] {
+  const raw = Array.isArray(lecture.lecture_assets) ? lecture.lecture_assets : [];
+  return raw
+    .filter((a) => Boolean(a.user_upload?.url || a.link_url))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
+
+function getAssetName(asset: LectureAsset): string {
+  return asset.label?.trim() || asset.user_upload?.name || asset.link_url || 'Resource';
+}
+
+function getAssetUrl(asset: LectureAsset): string {
+  return asset.user_upload?.url || asset.link_url || '';
+}
+
+function formatFileSize(bytes?: number | null): string | null {
+  if (!bytes || bytes <= 0) return null;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps) {
   const [view, setView] = useState<HomeView>('overview');
 
@@ -174,6 +219,10 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const [lectureSubjectFilter, setLectureSubjectFilter] = useState<string>('ALL');
+  const [selectedLecture, setSelectedLecture] = useState<LectureItem | null>(null);
+  const [downloadingAssets, setDownloadingAssets] = useState<Record<string, boolean>>({});
+  const [downloadedAssets, setDownloadedAssets] = useState<Record<string, string>>({});
+  const [assetError, setAssetError] = useState<string | null>(null);
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
   const [contestFilter, setContestFilter] = useState<AttemptFilter>('all');
   const [quizFilter, setQuizFilter] = useState<AttemptFilter>('all');
@@ -184,6 +233,9 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
     setAssessments(null);
     setContests(null);
     setLectureSubjectFilter('ALL');
+    setSelectedLecture(null);
+    setDownloadedAssets({});
+    setAssetError(null);
     setDetailError(null);
 
     if (!activeBatch) {
@@ -271,6 +323,58 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
       cancelled = true;
     };
   }, [view, activeBatch, session.access_token, lectures, assignments, assessments, contests]);
+
+  const handleAssetAction = async (asset: LectureAsset) => {
+    const url = getAssetUrl(asset);
+    if (!url) return;
+
+    setAssetError(null);
+    const isUpload = Boolean(asset.user_upload?.url);
+
+    if (!isUpload) {
+      try {
+        await openExternalUrl(url);
+      } catch (err) {
+        setAssetError(String(err));
+      }
+      return;
+    }
+
+    const existingPath = downloadedAssets[asset.hash];
+    if (existingPath) {
+      try {
+        await revealFileInFinder(existingPath);
+        return;
+      } catch (err) {
+        if (String(err) !== 'FILE_NOT_FOUND') {
+          setAssetError(String(err));
+          return;
+        }
+        setDownloadedAssets((prev) => {
+          const next = { ...prev };
+          delete next[asset.hash];
+          return next;
+        });
+      }
+    }
+
+    setDownloadingAssets((prev) => ({ ...prev, [asset.hash]: true }));
+    try {
+      const savedPath = await downloadLectureAsset(
+        url,
+        asset.user_upload?.name || getAssetName(asset)
+      );
+      setDownloadedAssets((prev) => ({ ...prev, [asset.hash]: savedPath }));
+    } catch (err) {
+      setAssetError(String(err));
+    } finally {
+      setDownloadingAssets((prev) => {
+        const next = { ...prev };
+        delete next[asset.hash];
+        return next;
+      });
+    }
+  };
 
   const lecturePct =
     metrics && metrics.totalLectures > 0
@@ -374,7 +478,7 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
               <section className="home-overview" aria-label="Performance and attendance">
                 <div className="home-section-head">
                   <span className="home-kicker">OVERVIEW</span>
-                  <h2 className="home-section-title">Performance &amp; Attendance</h2>
+                  <h2 className="home-section-title">Attendance &amp; Submissions</h2>
                 </div>
 
                 <div className="home-primary-grid">
@@ -514,7 +618,10 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                 <button
                   type="button"
                   className="detail-back pressable"
-                  onClick={() => setView('overview')}
+                  onClick={() => {
+                    setSelectedLecture(null);
+                    setView('overview');
+                  }}
                 >
                   <ArrowLeft size={14} />
                   <span>Back to Home</span>
@@ -566,39 +673,187 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                 <span className="detail-count">{filteredLectures.length} lectures</span>
               </div>
 
+              <div className="lecture-legend">
+                <span className="lecture-legend-item is-video">Recording</span>
+                <span className="lecture-legend-item is-assets">Assets</span>
+                <span className="lecture-legend-item is-both">Recording &amp; Assets</span>
+              </div>
+
               {detailError && <div className="home-error">{detailError}</div>}
 
-              <div className="detail-table">
-                <div className="detail-table-head detail-cols-lectures">
-                  <span>LECTURE</span>
-                  <span>DATE</span>
-                  <span>STATUS</span>
-                </div>
-                {detailLoading && !lectures ? (
-                  <div className="detail-empty">Loading lectures...</div>
-                ) : filteredLectures.length === 0 ? (
-                  <div className="detail-empty">No lectures found.</div>
-                ) : (
-                  filteredLectures.map((lec) => {
-                    const isPresent = lec.attended || lec.attendance_waived;
-                    return (
-                      <div key={lec.hash} className="detail-table-row detail-cols-lectures">
-                        <div className="detail-cell-main">
-                          <span className="detail-row-title">{lec.title}</span>
-                          <span className="detail-row-sub">
-                            {lec.course.short_display_name || lec.course.title}
+              <div className={`lectures-split${selectedLecture ? ' is-split' : ''}`}>
+                <div className="detail-table">
+                  <div className="detail-table-head detail-cols-lectures">
+                    <span>LECTURE</span>
+                    <span>DATE</span>
+                    <span>STATUS</span>
+                  </div>
+                  {detailLoading && !lectures ? (
+                    <div className="detail-empty">Loading lectures...</div>
+                  ) : filteredLectures.length === 0 ? (
+                    <div className="detail-empty">No lectures found.</div>
+                  ) : (
+                    filteredLectures.map((lec) => {
+                      const isPresent = lec.attended || lec.attendance_waived;
+                      const hasVideo = hasVideoRecording(lec);
+                      const assets = getValidAssets(lec);
+                      const hasAssets = assets.length > 0;
+                      const kindClass =
+                        hasVideo && hasAssets
+                          ? ' is-both'
+                          : hasVideo
+                            ? ' is-video'
+                            : hasAssets
+                              ? ' is-assets'
+                              : '';
+                      const isSelected = selectedLecture?.hash === lec.hash;
+
+                      return (
+                        <button
+                          key={lec.hash}
+                          type="button"
+                          className={`detail-table-row detail-row-btn detail-cols-lectures lecture-row${kindClass}${isSelected ? ' is-selected' : ''}`}
+                          onClick={() => {
+                            setAssetError(null);
+                            setSelectedLecture(lec);
+                          }}
+                        >
+                          <div className="detail-cell-main">
+                            <span className="detail-row-title">{lec.title}</span>
+                            <span className="detail-row-sub">
+                              {lec.course.short_display_name || lec.course.title}
+                              {hasAssets ? ` · ${assets.length} file${assets.length > 1 ? 's' : ''}` : ''}
+                            </span>
+                          </div>
+                          <span className="detail-cell-muted">
+                            {formatShortDate(lec.start_timestamp)}
                           </span>
-                        </div>
-                        <span className="detail-cell-muted">
-                          {formatShortDate(lec.start_timestamp)}
+                          <span className={`detail-status${isPresent ? ' is-good' : ' is-missed'}`}>
+                            {lec.attendance_waived ? 'WAIVED' : isPresent ? 'ATTENDED' : 'ABSENT'}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <AnimatePresence>
+                  {selectedLecture && (
+                    <motion.aside
+                      key={selectedLecture.hash}
+                      className="lecture-inspector"
+                      initial={{ opacity: 0, x: 14 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: 14 }}
+                      transition={TACTILE_SPRING}
+                    >
+                      <div className="lecture-inspector-top">
+                        <span className="home-card-tag">
+                          {selectedLecture.course.short_display_name || selectedLecture.course.title}
                         </span>
-                        <span className={`detail-status${isPresent ? ' is-good' : ' is-missed'}`}>
-                          {lec.attendance_waived ? 'WAIVED' : isPresent ? 'ATTENDED' : 'ABSENT'}
-                        </span>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="Close lecture details"
+                          onClick={() => setSelectedLecture(null)}
+                        >
+                          <X size={14} />
+                        </button>
                       </div>
-                    );
-                  })
-                )}
+
+                      <h2 className="lecture-inspector-title">{selectedLecture.title}</h2>
+                      <p className="lecture-inspector-date">
+                        {formatShortDate(selectedLecture.start_timestamp)}
+                      </p>
+
+                      <button
+                        type="button"
+                        className="lecture-page-btn pressable"
+                        onClick={() =>
+                          openLectureWindow(
+                            selectedLecture.course.hash,
+                            selectedLecture.hash,
+                            selectedLecture.title
+                          ).catch(() => {})
+                        }
+                      >
+                        {hasVideoRecording(selectedLecture) ? (
+                          <Play size={14} />
+                        ) : (
+                          <ExternalLink size={14} />
+                        )}
+                        <span>Open Lecture Page</span>
+                      </button>
+
+                      <div className="lecture-inspector-divider" />
+
+                      <span className="home-card-tag">ASSETS</span>
+
+                      {(() => {
+                        const assets = getValidAssets(selectedLecture);
+                        if (assets.length === 0) {
+                          return (
+                            <p className="lecture-assets-empty">
+                              No assets available for download.
+                            </p>
+                          );
+                        }
+                        return (
+                          <>
+                            <div className="lecture-asset-list">
+                              {assets.map((asset) => {
+                                const name = getAssetName(asset);
+                                const size = formatFileSize(asset.file_size_in_bytes);
+                                const isUpload = Boolean(asset.user_upload?.url);
+                                const isDownloading = Boolean(downloadingAssets[asset.hash]);
+                                const isSaved = Boolean(downloadedAssets[asset.hash]);
+                                const meta = isDownloading
+                                  ? 'Downloading...'
+                                  : isSaved
+                                    ? 'Saved to Downloads · Click to reveal'
+                                    : !isUpload
+                                      ? 'External link'
+                                      : size;
+
+                                return (
+                                  <button
+                                    key={asset.hash}
+                                    type="button"
+                                    disabled={isDownloading}
+                                    className={`lecture-asset-row pressable${isSaved ? ' is-saved' : ''}`}
+                                    onClick={() => handleAssetAction(asset)}
+                                  >
+                                    <div className="lecture-asset-info">
+                                      <FileText size={15} className="lecture-asset-icon" />
+                                      <div className="lecture-asset-copy">
+                                        <span className="lecture-asset-name">{name}</span>
+                                        {meta && <span className="lecture-asset-size">{meta}</span>}
+                                      </div>
+                                    </div>
+                                    {isDownloading ? (
+                                      <Loader2 size={15} className="lecture-asset-dl is-spinning" />
+                                    ) : isSaved ? (
+                                      <Check size={15} className="lecture-asset-dl is-saved" />
+                                    ) : !isUpload ? (
+                                      <ExternalLink size={15} className="lecture-asset-dl" />
+                                    ) : (
+                                      <Download size={15} className="lecture-asset-dl" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {assetError && (
+                              <p className="lecture-asset-error" role="alert">
+                                {assetError}
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </motion.aside>
+                  )}
+                </AnimatePresence>
               </div>
             </motion.div>
           )}

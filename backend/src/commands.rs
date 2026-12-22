@@ -1,3 +1,6 @@
+use std::path::PathBuf;
+use std::process::Command;
+
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
@@ -210,6 +213,87 @@ pub fn open_quiz_window(
         .resizable(true)
         .build()
         .map_err(|e| format!("Failed to open quiz window: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_lecture_window(
+    app: AppHandle,
+    course_hash: String,
+    lecture_hash: String,
+    title: String,
+) -> Result<(), String> {
+    let label = format!("tohu-lecture-{}", lecture_hash);
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = Url::parse(&format!(
+        "https://my.newtonschool.co/course/{}/lecture/{}",
+        course_hash, lecture_hash
+    ))
+    .map_err(|e| e.to_string())?;
+
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+        .title(&title)
+        .inner_size(1180.0, 780.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open lecture window: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn download_lecture_asset(
+    client: State<'_, NewtonClient>,
+    url: String,
+    preferred_name: Option<String>,
+) -> Result<String, String> {
+    client
+        .download_asset(&url, preferred_name.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let parsed = Url::parse(&url).map_err(|e| format!("Invalid URL: {}", e))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Only http and https URLs can be opened".to_string());
+    }
+
+    Command::new("open")
+        .arg(parsed.as_str())
+        .spawn()
+        .map_err(|e| format!("Failed to open link: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn reveal_file_in_finder(path: String) -> Result<(), String> {
+    let home = std::env::var_os("HOME")
+        .ok_or_else(|| "Could not resolve home directory".to_string())?;
+    let downloads_dir = PathBuf::from(home)
+        .join("Downloads")
+        .canonicalize()
+        .map_err(|e| format!("Failed to access Downloads folder: {}", e))?;
+    let target = PathBuf::from(&path)
+        .canonicalize()
+        .map_err(|_| "FILE_NOT_FOUND".to_string())?;
+
+    if !target.starts_with(&downloads_dir) {
+        return Err("Only downloaded files in Downloads can be revealed".to_string());
+    }
+
+    Command::new("open")
+        .arg("-R")
+        .arg(&target)
+        .spawn()
+        .map_err(|e| format!("Failed to reveal file in Finder: {}", e))?;
 
     Ok(())
 }
