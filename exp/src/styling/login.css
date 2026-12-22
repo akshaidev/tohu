@@ -1,0 +1,944 @@
+/* ============================================================================
+   Tohu Login Screen — Botanical & Celestial Atelier
+   - Light mode (dawn / Garden): warm parchment, olive boughs, blooming lilies,
+     winged fairy, crescent moon, stars & wind-driven petals/leaves.
+   - Dark mode (moonlit / Midnight): candlelit slate obsidian, antique champagne
+     gold & cool moonlight silver, serene angel, fairy, crescent moon, stars,
+     night-blooming lilies & drifting snow/embers.
+   - Zero curved conservatory/gothic arch lines.
+   - Top bar chrome dissolved; bold uppercase TOHU centered; Garden/Midnight pill
+     floating at top-right.
+   - Strictly scoped to .login-shell (and :has(.login-shell) .window-bar).
+   ============================================================================ */
+
+/* ============================================================================
+   Frameless Floating Header (ONLY while LoginScreen is mounted)
+   - Removes bar background, border, blur & height reservation so sky fills y=0
+   - Centers bold ALL-CAPS "TOHU" at a slightly larger display size
+   - Hides single-icon toggle so the floating Garden / Midnight pill takes over
+   ============================================================================ */
+.app-root:has(.login-shell) .window-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 68px;
+  padding: 0 24px;
+  z-index: 20;
+  justify-content: center;
+  align-items: center;
+  background: transparent !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.app-root:has(.login-shell) .window-brand {
+  gap: 14px;
+  font-family: var(--font-display);
+  font-size: 1.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  line-height: 1;
+  color: #212e22;
+  -webkit-text-stroke: 0.45px currentColor;
+  text-shadow: 0 1px 16px rgba(255, 249, 232, 0.72);
+  padding-left: 0.22em; /* optical center counterbalance for trailing tracking */
+  transition: color 360ms ease, text-shadow 360ms ease;
+}
+
+.app-root:has(.login-shell) .window-brand svg {
+  width: 26px;
+  height: 26px;
+  margin-left: -0.22em;
+}
+
+.app-root:has(.login-shell) .window-brand svg circle {
+  fill: #a98648;
+}
+
+.app-root:has(.login-shell) .window-actions {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+html[data-theme='moonlit'] .app-root:has(.login-shell) .window-brand {
+  color: #edf2f7;
+  text-shadow: 0 2px 20px rgba(142, 220, 245, 0.2);
+}
+
+html[data-theme='moonlit'] .app-root:has(.login-shell) .window-brand svg circle {
+  fill: #8edcf5;
+}
+
+/* ============================================================================
+   Floating Garden / Midnight Switcher Pill (top-right directly over sky)
+   ============================================================================ */
+.realm-switcher {
+  position: fixed;
+  top: 17px;
+  right: 20px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--login-pill-bg);
+  border: 1px solid var(--login-pill-border);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  box-shadow: 0 6px 20px -10px rgba(0, 0, 0, 0.26);
+  transition: background-color 320ms ease, border-color 320ms ease;
+}
+
+.realm-switcher__pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: var(--login-pill-active-bg);
+  border: 1px solid var(--login-pill-active-border);
+  box-shadow: 0 2px 10px -4px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.realm-switcher__btn {
+  position: relative;
+  z-index: 1;
+  width: 98px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--login-ink-tertiary);
+  cursor: pointer;
+  transition: color 220ms ease, transform 90ms ease-out;
+}
+
+.realm-switcher__btn:hover {
+  color: var(--login-ink);
+}
+
+.realm-switcher__btn:active {
+  transform: scale(0.95);
+}
+
+.realm-switcher__btn.is-active {
+  color: var(--login-ink);
+}
+
+/* ============================================================================
+   Semantic Theme Tokens
+   - DAWN (Garden light): warm parchment, sage olive, antique gold
+   - MOONLIT (Midnight dark): deep obsidian slate, champagne gold, silver moon
+   ============================================================================ */
+.login-shell {
+  --login-bg: #f2ecde;
+  --login-surface: rgba(250, 246, 236, 0.78);
+  --login-surface-solid: #faf6ec;
+  --login-surface-input: rgba(244, 238, 224, 0.78);
+  --login-surface-subtle: rgba(226, 218, 198, 0.56);
+  --login-pill-bg: rgba(250, 245, 234, 0.72);
+  --login-pill-border: rgba(139, 114, 70, 0.24);
+  --login-pill-active-bg: rgba(252, 248, 240, 0.96);
+  --login-pill-active-border: rgba(169, 134, 72, 0.44);
+
+  --login-pass-bg: linear-gradient(
+    145deg,
+    rgba(255, 252, 243, 0.86) 0%,
+    rgba(244, 238, 224, 0.78) 58%,
+    rgba(229, 224, 204, 0.76) 100%
+  );
+  --login-pass-back-bg: linear-gradient(
+    155deg,
+    rgba(242, 236, 220, 0.94) 0%,
+    rgba(250, 246, 236, 0.92) 100%
+  );
+
+  --login-ink: #212e22;
+  --login-ink-secondary: #4a5746;
+  --login-ink-tertiary: #726d58;
+  --login-ink-inverse: #f7f1e3;
+
+  --login-primary-a: #4a5e42;
+  --login-primary-b: #a98648;
+  --login-primary-soft-a: rgba(98, 119, 90, 0.14);
+  --login-primary-soft-b: rgba(169, 134, 72, 0.15);
+  --login-rim-a: rgba(169, 134, 72, 0.36);
+  --login-rim-b: rgba(98, 119, 90, 0.28);
+  --login-spot-a: rgba(252, 239, 198, 0.32);
+  --login-spot-b: rgba(139, 157, 129, 0.14);
+  --login-border: rgba(139, 114, 70, 0.24);
+  --login-border-strong: rgba(98, 119, 90, 0.3);
+  --login-top-specular: rgba(255, 252, 244, 0.88);
+
+  --login-accent-text: #3a5236;
+  --login-cta-bg: linear-gradient(155deg, #324a34 0%, #243626 100%);
+  --login-cta-ink: #f7f1e3;
+  --login-cta-shadow:
+    0 12px 28px -10px rgba(34, 52, 36, 0.42),
+    inset 0 1px 0 rgba(235, 215, 174, 0.24);
+  --login-cta-sheen: rgba(255, 244, 214, 0.28);
+  --login-rail-gradient: linear-gradient(90deg, #4a5e42, #a98648);
+  --login-card-shadow:
+    0 32px 76px -28px rgba(45, 52, 36, 0.22),
+    0 12px 28px -14px rgba(84, 70, 42, 0.12),
+    inset 0 1px 0 rgba(255, 252, 244, 0.86);
+  --login-pass-shadow:
+    0 28px 64px -26px rgba(45, 52, 36, 0.22),
+    0 10px 24px -14px rgba(169, 134, 72, 0.18);
+  --login-pass-foil: linear-gradient(
+    116deg,
+    transparent 18%,
+    rgba(255, 250, 232, 0.56) 46%,
+    rgba(169, 134, 72, 0.16) 58%,
+    rgba(98, 119, 90, 0.12) 68%,
+    transparent 84%
+  );
+  --login-star-stroke: #263928;
+  --login-star-core: #4a5e42;
+  --login-star-core-alt: #a98648;
+  --login-focus-ring: rgba(169, 134, 72, 0.28);
+  --login-link-hover: #7f602b;
+  --login-danger-bg: rgba(145, 58, 52, 0.09);
+  --login-danger-ink: #7d2e2b;
+  --login-danger-border: rgba(145, 58, 52, 0.28);
+  --login-success-bg: rgba(74, 112, 74, 0.11);
+  --login-success-ink: #2c4a32;
+  --login-success-border: rgba(74, 112, 74, 0.32);
+
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--login-bg);
+  color: var(--login-ink);
+  display: flex;
+  padding-top: 64px; /* keeps content nicely clear of floating TOHU & switcher */
+  transition:
+    background-color 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* MOONLIT — Exact match to HomeScreen / tokens.css palette */
+html[data-theme='moonlit'] .login-shell {
+  --login-bg: var(--bg);
+  --login-surface: rgba(15, 22, 35, 0.78);
+  --login-surface-solid: var(--bg-elevated);
+  --login-surface-input: rgba(9, 14, 22, 0.8);
+  --login-surface-subtle: rgba(21, 30, 46, 0.78);
+  --login-pill-bg: rgba(15, 22, 35, 0.78);
+  --login-pill-border: var(--hairline);
+  --login-pill-active-bg: var(--bg-active-pill);
+  --login-pill-active-border: var(--accent-line);
+
+  --login-pass-bg: linear-gradient(
+    148deg,
+    rgba(19, 28, 43, 0.82) 0%,
+    rgba(15, 22, 35, 0.8) 58%,
+    rgba(12, 18, 29, 0.82) 100%
+  );
+  --login-pass-back-bg: linear-gradient(
+    155deg,
+    rgba(15, 22, 35, 0.94) 0%,
+    rgba(9, 14, 22, 0.95) 100%
+  );
+
+  --login-ink: var(--ink);
+  --login-ink-secondary: var(--ink-secondary);
+  --login-ink-tertiary: var(--ink-tertiary);
+  --login-ink-inverse: var(--ink-inverse);
+
+  --login-primary-a: var(--accent);
+  --login-primary-b: var(--warm-glint);
+  --login-primary-soft-a: var(--accent-soft);
+  --login-primary-soft-b: rgba(232, 217, 197, 0.1);
+  --login-rim-a: rgba(142, 220, 245, 0.34);
+  --login-rim-b: rgba(232, 217, 197, 0.2);
+  --login-spot-a: rgba(142, 220, 245, 0.12);
+  --login-spot-b: rgba(232, 217, 197, 0.06);
+  --login-border: var(--hairline);
+  --login-border-strong: var(--hairline-strong);
+  --login-top-specular: rgba(237, 242, 247, 0.18);
+
+  --login-accent-text: var(--accent);
+  --login-cta-bg: linear-gradient(150deg, #edf2f7 0%, #d4e8f4 100%);
+  --login-cta-ink: var(--ink-inverse);
+  --login-cta-shadow:
+    0 12px 28px -12px rgba(142, 220, 245, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --login-cta-sheen: rgba(255, 255, 255, 0.45);
+  --login-rail-gradient: linear-gradient(90deg, #8edcf5 0%, #c8e9f5 62%, #e8d9c5 100%);
+  --login-card-shadow:
+    0 36px 88px -28px rgba(0, 0, 0, 0.72),
+    0 12px 28px -14px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(237, 242, 247, 0.08);
+  --login-pass-shadow:
+    0 30px 68px -24px rgba(0, 0, 0, 0.68),
+    -10px -8px 40px -28px rgba(142, 220, 245, 0.2),
+    12px 12px 40px -28px rgba(232, 217, 197, 0.14);
+  --login-pass-foil: linear-gradient(
+    118deg,
+    transparent 18%,
+    rgba(142, 220, 245, 0.16) 44%,
+    rgba(237, 242, 247, 0.2) 52%,
+    rgba(232, 217, 197, 0.12) 64%,
+    transparent 84%
+  );
+  --login-star-stroke: var(--ink);
+  --login-star-core: var(--accent);
+  --login-star-core-alt: var(--warm-glint);
+  --login-focus-ring: rgba(142, 220, 245, 0.22);
+  --login-link-hover: #c5eefb;
+  --login-danger-bg: var(--danger-soft);
+  --login-danger-ink: var(--danger);
+  --login-danger-border: rgba(242, 139, 130, 0.34);
+  --login-success-bg: var(--success-soft);
+  --login-success-ink: var(--success);
+  --login-success-border: rgba(127, 212, 179, 0.32);
+}
+
+/* ============================================================================
+   Full-bleed Atmospheres (Enchanted Garden & Midnight Realm)
+   With Fairy, Angel, Crescent Moon, Stars & Blooming Lilies Fine-Line Art
+   ============================================================================ */
+.realm-atmosphere {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.atmosphere-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Enchanted Garden */
+.garden-sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 75% 65% at 14% 12%, rgba(255, 249, 226, 0.94) 0%, rgba(242, 234, 212, 0.48) 46%, transparent 76%),
+    radial-gradient(ellipse 68% 60% at 88% 86%, rgba(164, 178, 146, 0.34) 0%, transparent 68%),
+    linear-gradient(156deg, #f6f0e3 0%, #ebe3d0 52%, #ded8bf 100%);
+}
+
+.garden-sun-bloom {
+  position: absolute;
+  top: -120px;
+  left: -90px;
+  width: 540px;
+  height: 540px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(252, 239, 198, 0.62) 0%, rgba(226, 204, 148, 0.16) 46%, transparent 74%);
+  animation: gentleBreathe 9s ease-in-out infinite alternate;
+}
+
+.garden-sunbeams {
+  position: absolute;
+  inset: -12%;
+  transform-origin: 12% 8%;
+  will-change: transform;
+}
+
+.garden-sunbeam {
+  position: absolute;
+  top: -8%;
+  height: 130%;
+  background: linear-gradient(180deg, rgba(255, 246, 212, 0.32) 0%, rgba(244, 232, 192, 0.08) 54%, transparent 86%);
+  transform-origin: top center;
+  filter: blur(18px);
+}
+
+.garden-sunbeam--1 { left: 10%; width: 15vw; transform: rotate(-22deg); }
+.garden-sunbeam--2 { left: 28%; width: 11vw; opacity: 0.72; transform: rotate(-16deg); }
+.garden-sunbeam--3 { left: 48%; width: 9vw; opacity: 0.48; transform: rotate(-11deg); }
+
+.garden-horizon {
+  display: none;
+}
+
+/* ============================================================================
+   Restored Celestial Fine-Line Art (Angel, Fairy, Moon & Stars)
+   ============================================================================ */
+.etch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.etch-svg {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.etch-angel {
+  top: 12%;
+  left: 34.5%;
+  width: clamp(190px, 21vw, 248px);
+  height: auto;
+  animation: etherealFloat 9s ease-in-out infinite;
+}
+
+.etch-fairy {
+  top: 13%;
+  left: 15%;
+  width: clamp(114px, 12.5vw, 162px);
+  height: auto;
+  animation: fairyDrift 7.5s ease-in-out infinite;
+}
+
+.etch-moon {
+  top: 10%;
+  right: 3.5%;
+  width: clamp(132px, 13.5vw, 186px);
+  height: auto;
+  animation: gentleBreathe 10s ease-in-out infinite alternate;
+}
+
+.etch-sun {
+  top: 7%;
+  right: 1.8%;
+  width: clamp(190px, 18.5vw, 256px);
+  height: auto;
+  animation: gentleBreathe 10s ease-in-out infinite alternate;
+}
+
+.etch-sun-flames {
+  animation: loginSunSlowSpin 420s linear infinite;
+}
+
+@keyframes loginSunSlowSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.etch-stars {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ============================================================================
+   Living Lily Garden Ground
+   - Dark mode (moonlit): White lilies glowing in snow
+   - Light mode (dawn): Reddish-maroon spider lilies (Higanbana)
+   ============================================================================ */
+.lily-garden {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: clamp(195px, 31vh, 250px);
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.42;
+  filter: blur(1.15px) saturate(0.72);
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.35) 30%,
+    rgba(0, 0, 0, 0.78) 72%,
+    rgba(0, 0, 0, 0.92) 100%
+  );
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.35) 30%,
+    rgba(0, 0, 0, 0.78) 72%,
+    rgba(0, 0, 0, 0.92) 100%
+  );
+  transition: opacity 420ms ease, filter 420ms ease;
+}
+
+html[data-theme='moonlit'] .lily-garden {
+  opacity: 0.34;
+  filter: blur(1.25px) brightness(0.74) saturate(0.78);
+  mix-blend-mode: lighten;
+}
+
+.lily-garden-svg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.garden-stem-grow {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation:
+    lilyGrowUp 1.05s var(--grow-delay, 0ms) cubic-bezier(0.22, 1, 0.36, 1) both,
+    lilyBreeze var(--sway-dur, 7.5s) calc(var(--grow-delay, 0ms) + 1.05s) ease-in-out infinite alternate;
+}
+
+.garden-grass-tuft {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: lilyBreeze 6.8s var(--grow-delay, 0ms) ease-in-out infinite alternate;
+}
+
+@keyframes lilyGrowUp {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scaleY(0.18) rotate(-2deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scaleY(1) rotate(0deg);
+  }
+}
+
+@keyframes lilyBreeze {
+  from {
+    transform: rotate(-1.5deg);
+  }
+  to {
+    transform: rotate(1.7deg);
+  }
+}
+
+@keyframes etherealFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-9px); }
+}
+
+@keyframes fairyDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.5deg); }
+  50% { transform: translate3d(7px, -11px, 0) rotate(2deg); }
+}
+
+.garden-branch {
+  position: absolute;
+  z-index: 3;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.garden-branch--top-left {
+  top: -16px;
+  left: -24px;
+  width: clamp(200px, 28vw, 370px);
+  transform-origin: 8% 4%;
+}
+
+.garden-branch--bottom-right {
+  right: -24px;
+  bottom: -22px;
+  width: clamp(200px, 27vw, 360px);
+  transform-origin: 94% 92%;
+}
+
+.garden-branch--lower-left {
+  left: -16px;
+  bottom: -14px;
+  width: clamp(110px, 15vw, 200px);
+  transform-origin: 6% 96%;
+}
+
+/* Midnight Sky — clean HomeScreen #090e16 ground with subtle moonlit depth */
+.midnight-sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 68% 58% at 72% 14%, rgba(142, 220, 245, 0.08) 0%, transparent 66%),
+    radial-gradient(ellipse 56% 52% at 22% 84%, rgba(21, 30, 46, 0.72) 0%, transparent 68%),
+    linear-gradient(170deg, #090e16 0%, #0d1420 52%, #090e16 100%);
+}
+
+@keyframes gentleBreathe {
+  from { opacity: 0.78; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1.035); }
+}
+
+/* ============================================================================
+   Clean 2-Stage Layout
+   ============================================================================ */
+.login-layout {
+  position: relative;
+  z-index: 6;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.login-stage-left {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(1rem, 3vw, 2.5rem) clamp(1.5rem, 4vw, 3.5rem) clamp(3.5rem, 5.5vw, 4.5rem);
+  min-width: 0;
+}
+
+.pass-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1200px;
+}
+
+.pass-anchor-ring {
+  position: absolute;
+  width: 356px;
+  max-width: 100%;
+  height: 220px;
+  border-radius: 1.55rem;
+  border: 1px dashed var(--login-border-strong);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.pass-anchor-ring[data-visible='true'] { opacity: 0.72; }
+
+.pass-motion-wrap {
+  position: relative;
+  width: 356px;
+  max-width: 100%;
+  height: 220px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transform-style: preserve-3d;
+  z-index: 4;
+}
+
+.pass-motion-wrap[data-dragging='true'] { cursor: grabbing; z-index: 14; }
+.pass-flipper { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; }
+
+.pass-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 1.5rem;
+  padding: 1.2rem 1.3rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+  border: 1px solid var(--login-border);
+  box-shadow: var(--login-pass-shadow);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+}
+
+.pass-front { background: var(--login-pass-bg); transform: rotateY(0deg) translateZ(1px); }
+.pass-back { background: var(--login-pass-back-bg); transform: rotateY(180deg) translateZ(1px); }
+
+.pass-face::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 1px;
+  background: linear-gradient(135deg, var(--login-rim-a) 0%, rgba(255, 255, 255, 0.08) 42%, var(--login-rim-b) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.92;
+}
+
+.pass-foil {
+  position: absolute;
+  inset: -40%;
+  pointer-events: none;
+  background: var(--login-pass-foil);
+  transform: translate3d(var(--foil-x, 0%), var(--foil-y, 0%), 0) rotate(10deg);
+  transition: opacity 280ms ease;
+  opacity: 0.68;
+  mix-blend-mode: screen;
+}
+html[data-theme='dawn'] .pass-foil { mix-blend-mode: normal; opacity: 0.56; }
+
+.pass-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(280px circle at var(--px, 50%) var(--py, 30%), rgba(255, 255, 255, 0.22), transparent 55%);
+  opacity: var(--glare-opacity, 0.35);
+  transition: opacity 240ms ease;
+}
+html[data-theme='moonlit'] .pass-glare {
+  background: radial-gradient(260px circle at var(--px, 50%) var(--py, 30%), rgba(142, 220, 245, 0.14), rgba(232, 217, 197, 0.06) 42%, transparent 68%);
+}
+
+.pass-top-row { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.pass-label-group { display: inline-flex; align-items: center; gap: 8px; }
+.pass-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--login-primary-a); box-shadow: 0 0 10px var(--login-primary-a); transition: background-color 280ms ease, box-shadow 280ms ease; }
+.pass-dot[data-mode='email'] { background: var(--login-primary-b); box-shadow: 0 0 10px var(--login-primary-b); }
+.pass-eyebrow { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--login-ink-secondary); }
+.pass-controls { display: inline-flex; align-items: center; gap: 6px; }
+.pass-mode-chip { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--login-ink-secondary); background: var(--login-surface-subtle); border: 1px solid var(--login-border); border-radius: var(--radius-pill); padding: 3px 9px; }
+html[data-theme='moonlit'] .pass-mode-chip { color: #8edcf5; background: rgba(142, 220, 245, 0.12); border-color: rgba(142, 220, 245, 0.3); }
+html[data-theme='moonlit'] .pass-mode-chip[data-mode='email'] { color: #e8d9c5; background: rgba(232, 217, 197, 0.1); border-color: rgba(232, 217, 197, 0.26); }
+
+.pass-icon-btn { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--login-border); background: var(--login-surface-subtle); color: var(--login-ink-secondary); display: inline-flex; align-items: center; justify-content: center; padding: 0; transition: transform 110ms ease-out, color 160ms ease, border-color 160ms ease, background-color 160ms ease; }
+.pass-icon-btn:hover { color: var(--login-ink); border-color: var(--login-primary-a); background: var(--login-primary-soft-a); }
+.pass-icon-btn:active { transform: scale(0.9); }
+
+.pass-center { position: relative; z-index: 2; display: flex; align-items: center; gap: 1rem; margin: 0.2rem 0; }
+.guardian-lens { position: relative; width: 78px; height: 78px; flex-shrink: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 35% 30%, var(--login-primary-soft-a), var(--login-primary-soft-b) 72%, transparent 100%); border: 1px solid var(--login-border); cursor: pointer; }
+.guardian-lens-compact { width: 52px; height: 52px; }
+.guardian-ring { position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--login-primary-a); opacity: 0; pointer-events: none; }
+.guardian-svg { width: 58px; height: 58px; overflow: visible; }
+.guardian-lens-compact .guardian-svg { width: 38px; height: 38px; }
+
+.pass-status-stack { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pass-status-title { font-family: var(--font-display); font-size: 1.18rem; font-weight: 500; letter-spacing: -0.01em; color: var(--login-ink); line-height: 1.2; }
+.pass-status-sub { font-size: 0.79rem; color: var(--login-ink-secondary); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.pass-bottom-row { position: relative; z-index: 2; display: flex; align-items: flex-end; justify-content: space-between; gap: 0.75rem; }
+.pass-identity { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pass-identity-label { font-size: 0.65rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--login-ink-tertiary); }
+.pass-identity-value { font-size: 0.875rem; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--login-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 196px; }
+
+.pass-pips { display: flex; align-items: center; gap: 4px; padding-bottom: 4px; }
+.pass-pip { width: 6px; height: 6px; border-radius: 50%; background: var(--login-border-strong); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease, box-shadow 220ms ease; }
+.pass-pip[data-filled='true'] { transform: scale(1.22); background: var(--login-primary-a); box-shadow: 0 0 8px var(--login-primary-a); }
+html[data-theme='moonlit'] .pass-pip[data-filled='true'][data-tone='mid'] { background: #c5eefb; box-shadow: 0 0 9px rgba(142, 220, 245, 0.6); }
+html[data-theme='moonlit'] .pass-pip[data-filled='true'][data-tone='alt'] { background: #e8d9c5; box-shadow: 0 0 9px rgba(232, 217, 197, 0.55); }
+
+.pass-magstripe { position: relative; z-index: 2; margin: -0.2rem -1.3rem 0; height: 36px; background: linear-gradient(90deg, rgba(74, 94, 66, 0.24) 0%, rgba(33, 46, 34, 0.14) 48%, rgba(169, 134, 72, 0.28) 100%); border-top: 1px solid var(--login-border); border-bottom: 1px solid var(--login-border); }
+html[data-theme='moonlit'] .pass-magstripe { background: linear-gradient(90deg, rgba(142, 220, 245, 0.2) 0%, rgba(9, 14, 22, 0.88) 44%, rgba(232, 217, 197, 0.2) 78%, rgba(142, 220, 245, 0.16) 100%); }
+
+.pass-back-grid { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.pass-meta-cell { display: flex; flex-direction: column; gap: 2px; padding: 0.45rem 0.55rem; border-radius: 0.7rem; background: var(--login-surface-subtle); border: 1px solid var(--login-border); }
+.pass-meta-key { font-size: 0.625rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--login-ink-tertiary); }
+.pass-meta-val { font-size: 0.78rem; font-weight: 600; color: var(--login-ink); }
+.pass-back-actions { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.pass-mini-btn { border: 1px solid var(--login-border-strong); background: var(--login-surface-subtle); color: var(--login-ink); border-radius: var(--radius-pill); padding: 5px 12px; font-size: 0.75rem; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; transition: transform 100ms ease-out, border-color 160ms ease, background-color 160ms ease; }
+.pass-mini-btn:hover { border-color: var(--login-primary-a); background: var(--login-primary-soft-a); }
+.pass-mini-btn:active { transform: scale(0.95); }
+
+.pass-drag-hint { position: absolute; bottom: -32px; left: 50%; transform: translateX(-50%); font-size: 0.72rem; letter-spacing: 0.02em; color: var(--login-ink-tertiary); pointer-events: none; opacity: 0.85; white-space: nowrap; }
+
+.login-crest-row { position: absolute; bottom: clamp(1.25rem, 2.8vw, 2rem); left: clamp(1.5rem, 4vw, 3.25rem); display: flex; align-items: center; gap: 1rem; z-index: 8; }
+.login-crest-brand { display: inline-flex; align-items: center; gap: 12px; color: var(--login-ink-tertiary); font-size: 0.82rem; letter-spacing: 0.01em; padding: 4px 11px; border-radius: var(--radius-pill); background: var(--login-pill-bg); border: 1px solid var(--login-border); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.login-crest-line { width: 34px; height: 1px; background: var(--login-rail-gradient); }
+
+.login-sound-toggle { border: 1px solid var(--login-border); background: var(--login-pill-bg); color: var(--login-ink-secondary); border-radius: var(--radius-pill); height: 28px; padding: 0 11px; font-size: 0.74rem; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: transform 100ms ease-out, background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
+.login-sound-toggle:hover { color: var(--login-ink); border-color: var(--login-primary-a); }
+.login-sound-toggle[data-active='true'] { color: var(--login-ink); border-color: var(--login-primary-a); background: var(--login-primary-soft-a); }
+.login-sound-toggle:active { transform: scale(0.95); }
+
+/* Right Stage — Liquid Glass Auth Console */
+.login-stage-right { position: relative; display: flex; align-items: center; justify-content: center; padding: clamp(1rem, 3vw, 2.5rem) clamp(1.25rem, 4vw, 3.5rem); overflow-y: auto; min-width: 0; perspective: 1100px; }
+.login-card-tilt { width: 100%; max-width: 424px; transform-style: preserve-3d; }
+
+.login-card {
+  position: relative;
+  width: 100%;
+  padding: clamp(1.6rem, 2.8vw, 2.15rem);
+  border-radius: 1.65rem;
+  background: var(--login-surface);
+  border: 1px solid var(--login-border);
+  box-shadow: var(--login-card-shadow);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  overflow: hidden;
+  transition: background-color 360ms cubic-bezier(0.22, 1, 0.36, 1), border-color 320ms ease, box-shadow 360ms ease;
+}
+
+.login-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 15%), var(--login-spot-a), var(--login-spot-b) 36%, transparent 70%);
+  opacity: var(--spot-opacity, 0.72);
+  transition: opacity 280ms ease;
+}
+
+.login-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background:
+    radial-gradient(280px circle at var(--mx, 25%) var(--my, 12%), var(--login-rim-a), transparent 62%),
+    radial-gradient(320px circle at calc(100% - var(--mx, 25%)) calc(100% - var(--my, 12%)), var(--login-rim-b), transparent 68%),
+    linear-gradient(180deg, var(--login-top-specular), transparent 36%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+.login-card > * { position: relative; z-index: 1; }
+.login-card-bloom { position: absolute; inset: -30%; pointer-events: none; z-index: 0 !important; background: radial-gradient(circle at 50% 50%, rgba(142, 220, 245, 0.26) 0%, rgba(232, 217, 197, 0.12) 44%, transparent 72%); }
+
+.login-mobile-star { display: none; align-items: center; gap: 0.85rem; }
+.login-card-head { display: flex; flex-direction: column; gap: 2px; }
+.login-card-title { font-family: var(--font-display); font-size: 1.48rem; font-weight: 500; letter-spacing: -0.02em; line-height: 1.18; margin: 0; color: var(--login-ink); }
+.login-card-subtitle { font-size: 0.86rem; color: var(--login-ink-secondary); margin: 2px 0 0; }
+
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 0.9rem; background-color: var(--login-surface-subtle); border: 1px solid var(--login-border); position: relative; }
+.auth-tab { position: relative; border: none; background: transparent; padding: 9px 14px; font-size: 0.9rem; font-weight: 500; color: var(--login-ink-secondary); border-radius: calc(0.9rem - 4px); z-index: 1; transition: color 180ms ease, transform 90ms ease-out; }
+.auth-tab:active { transform: scale(0.975); }
+.auth-tab[aria-selected='true'] { color: var(--login-ink); }
+.auth-tab-indicator { position: absolute; top: 4px; left: 4px; bottom: 4px; width: calc(50% - 4px); border-radius: calc(0.9rem - 4px); background-color: var(--login-surface-solid); border: 1px solid var(--login-border-strong); box-shadow: 0 4px 14px -8px rgba(0, 0, 0, 0.25); z-index: 0; pointer-events: none; }
+html[data-theme='moonlit'] .auth-tab-indicator { background: var(--bg-active-pill); border-color: var(--accent-line); box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(237, 242, 247, 0.12); }
+
+.field-stack { display: flex; flex-direction: column; gap: 0.95rem; }
+.field-group { display: flex; flex-direction: column; gap: 6px; }
+.field-label { font-size: 0.8125rem; font-weight: 500; letter-spacing: 0.005em; color: var(--login-ink-secondary); display: inline-flex; align-items: center; gap: 6px; }
+.field-row { display: flex; align-items: stretch; gap: 8px; }
+.phone-prefix { height: 46px; padding: 0 13px; display: inline-flex; align-items: center; border-radius: var(--radius-control); border: 1px solid var(--login-border-strong); background-color: var(--login-surface-input); color: var(--login-ink-secondary); font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.input-shell { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+
+.text-input { width: 100%; height: 46px; padding: 0 14px; border-radius: var(--radius-control); border: 1px solid var(--login-border-strong); background-color: var(--login-surface-input); color: var(--login-ink); font-size: 0.975rem; font-variant-numeric: tabular-nums; transition: border-color 180ms ease, background-color 180ms ease, box-shadow 220ms ease; }
+.text-input::placeholder { color: var(--login-ink-tertiary); opacity: 0.78; }
+.text-input.has-trailing { padding-right: 44px; }
+.text-input:focus { border-color: var(--login-primary-a); outline: none; box-shadow: 0 0 0 3px var(--login-focus-ring); }
+html[data-theme='moonlit'] .text-input:focus { background-color: rgba(15, 22, 35, 0.92); border-color: var(--accent); box-shadow: 0 0 0 3px rgba(142, 220, 245, 0.2); }
+.text-input:disabled { opacity: 0.68; cursor: not-allowed; }
+
+.input-progress-track { position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 999px; overflow: hidden; pointer-events: none; }
+.input-progress-fill { height: 100%; width: 100%; border-radius: inherit; transform-origin: left center; background: var(--login-rail-gradient); }
+
+.input-trailing-btn { position: absolute; right: 6px; width: 34px; height: 34px; border: none; background: transparent; border-radius: 0.55rem; color: var(--login-ink-tertiary); display: inline-flex; align-items: center; justify-content: center; transition: color 160ms ease, background-color 160ms ease, transform 90ms ease-out; }
+.input-trailing-btn:hover { color: var(--login-ink); background: var(--login-primary-soft-a); }
+.input-trailing-btn:active { transform: scale(0.9); }
+
+.field-hint-row { display: flex; justify-content: space-between; align-items: center; min-height: 18px; font-size: 0.75rem; color: var(--login-ink-tertiary); }
+.field-hint-ready { color: var(--login-accent-text); font-weight: 500; }
+.strength-pips { display: inline-flex; align-items: center; gap: 4px; }
+.strength-pip { width: 14px; height: 3px; border-radius: 999px; background: var(--login-border-strong); transition: background-color 220ms ease; }
+.strength-pip[data-on='true'] { background: var(--login-primary-a); }
+html[data-theme='moonlit'] .strength-pip[data-on='true'][data-tier='high'] { background: linear-gradient(90deg, #8edcf5, #e8d9c5); box-shadow: 0 0 8px rgba(142, 220, 245, 0.36); }
+
+/* 4-Digit Mechanical Glass OTP Tumbler */
+.otp-tumbler { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; width: 100%; cursor: text; }
+.otp-native-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; z-index: 3; cursor: text; border: none; background: transparent; font-size: 16px; }
+.otp-slot { position: relative; height: 60px; border-radius: 0.95rem; border: 1px solid var(--login-border-strong); background: var(--login-surface-input); display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 1.58rem; font-weight: 600; font-variant-numeric: lining-nums tabular-nums; color: var(--login-ink); overflow: hidden; transition: border-color 180ms ease, background-color 180ms ease, box-shadow 220ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.otp-slot[data-filled='true'] { border-color: var(--login-primary-a); }
+html[data-theme='moonlit'] .otp-slot[data-filled='true'] { background: linear-gradient(160deg, rgba(142, 220, 245, 0.12) 0%, rgba(15, 22, 35, 0.92) 60%, rgba(232, 217, 197, 0.08) 100%); border-color: rgba(142, 220, 245, 0.48); box-shadow: 0 0 18px -8px rgba(142, 220, 245, 0.34); }
+.otp-slot[data-active='true'] { border-color: var(--login-primary-a); box-shadow: 0 0 0 3px var(--login-focus-ring); transform: translateY(-1px); }
+.otp-active-rail { position: absolute; left: 14px; right: 14px; bottom: 6px; height: 2.5px; border-radius: 999px; background: var(--login-rail-gradient); }
+.otp-caret { width: 1.5px; height: 22px; border-radius: 999px; background: var(--login-primary-a); animation: login-caret-blink 1.05s steps(1) infinite; }
+@keyframes login-caret-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.otp-digit { display: inline-block; line-height: 1; }
+
+/* Magnetic Primary & Glass Secondary Buttons */
+.magnetic-wrap { position: relative; width: 100%; display: flex; }
+.btn-primary { position: relative; width: 100%; height: 49px; border: none; border-radius: 0.92rem; background: var(--login-cta-bg); color: var(--login-cta-ink); font-size: 0.9375rem; font-weight: 600; letter-spacing: -0.005em; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: var(--login-cta-shadow); overflow: hidden; transition: transform 100ms ease-out, filter 180ms ease, box-shadow 220ms ease, opacity 180ms ease; }
+.btn-primary::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(180px circle at var(--bx, 50%) var(--by, 50%), var(--login-cta-sheen), transparent 65%); opacity: 0; transition: opacity 220ms ease; }
+.btn-primary:hover:not(:disabled)::before { opacity: 1; }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.04); }
+.btn-primary:active:not(:disabled) { transform: scale(0.968); }
+.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-primary-inner { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+
+.btn-secondary { position: relative; width: 100%; height: 46px; border: 1px solid var(--login-border-strong); border-radius: 0.9rem; background: var(--login-surface-input); color: var(--login-ink); font-size: 0.91rem; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 10px; overflow: hidden; transition: transform 100ms ease-out, background-color 180ms ease, border-color 180ms ease; }
+.btn-secondary:hover:not(:disabled) { background: var(--login-primary-soft-a); border-color: var(--login-primary-a); }
+.btn-secondary:active:not(:disabled) { transform: scale(0.972); }
+.btn-secondary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.sso-badge { width: 22px; height: 22px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; background: var(--login-primary-soft-a); color: var(--login-accent-text); }
+
+.link-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.text-link { border: none; background: transparent; padding: 2px 0; font-size: 0.82rem; color: var(--login-accent-text); font-weight: 500; transition: color 160ms ease, opacity 160ms ease; }
+.text-link:hover:not(:disabled) { color: var(--login-link-hover); text-decoration: underline; text-underline-offset: 3px; }
+.text-link:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.divider-row { display: flex; align-items: center; gap: 12px; color: var(--login-ink-tertiary); font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.divider-line { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--login-border-strong), transparent); }
+
+.feedback-banner { padding: 11px 13px; border-radius: 0.8rem; font-size: 0.855rem; line-height: 1.42; display: flex; align-items: flex-start; gap: 9px; border: 1px solid transparent; }
+.feedback-banner svg { flex-shrink: 0; margin-top: 2px; }
+.feedback-banner.error { background-color: var(--login-danger-bg); border-color: var(--login-danger-border); color: var(--login-danger-ink); }
+.feedback-banner.success { background-color: var(--login-success-bg); border-color: var(--login-success-border); color: var(--login-success-ink); }
+
+.spin { animation: login-spin 0.8s linear infinite; }
+@keyframes login-spin { to { transform: rotate(360deg); } }
+
+.phone-locked-chip { font-size: 0.72rem; font-weight: 500; color: var(--login-accent-text); background: var(--login-primary-soft-a); padding: 2px 8px; border-radius: var(--radius-pill); margin-left: auto; }
+
+/* Responsive */
+@media (max-width: 900px) {
+  .login-layout { grid-template-columns: 1fr; }
+  .login-stage-left, .login-crest-row { display: none; }
+  .login-stage-right { padding: 1rem 1.25rem 1.75rem; }
+  .login-mobile-star { display: flex; }
+  .realm-switcher__btn { width: 34px; padding: 0; }
+  .realm-switcher__label { display: none; }
+  .etch-angel { left: auto; right: 2%; opacity: 0.55; }
+  .etch-fairy { left: 4%; opacity: 0.65; }
+  .lily-garden { height: clamp(190px, 28vh, 240px); }
+}
+
+@media (max-width: 560px) {
+  .garden-branch--top-left { width: 170px; opacity: 0.72; }
+  .garden-branch--bottom-right { width: 160px; opacity: 0.7; }
+  .garden-branch--lower-left { display: none; }
+  .etch-moon { width: 118px; top: 10%; right: 2%; }
+}
+
+/* Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .garden-sun-bloom, .otp-caret, .etch-angel, .etch-fairy, .etch-moon, .etch-sun, .etch-sun-flames,
+  .garden-stem-grow, .garden-grass-tuft {
+    animation: none !important;
+  }
+  .login-card-tilt, .pass-motion-wrap { transform: none !important; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .login-card, .pass-face, .realm-switcher, .login-sound-toggle {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--login-surface-solid) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .login-card, .pass-face, .text-input, .otp-slot, .btn-secondary, .realm-switcher {
+    border-width: 1.5px;
+    border-color: var(--login-ink);
+  }
+}

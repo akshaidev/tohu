@@ -5,3 +5,4 @@ backend/target
 macos_deployment/dist
 *.dmg
 *.app.tar.gz
+exp/node_modules

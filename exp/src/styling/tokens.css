@@ -1,0 +1,60 @@
+:root {
+  --font-display: 'Shippori Mincho', 'Hiragino Mincho ProN', Georgia, serif;
+  --font-sans: 'Zen Kaku Gothic New', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+
+  --bg: #f5f6f2;
+  --bg-elevated: #fafbf8;
+  --bg-subtle: #eceee7;
+  --bg-active-pill: rgba(18, 27, 39, 0.08);
+  --bg-hover: rgba(29, 107, 136, 0.06);
+
+  --ink: #121b27;
+  --ink-secondary: #435265;
+  --ink-tertiary: #59697d;
+  --ink-inverse: #f5f6f2;
+
+  --accent: #1d6b88;
+  --accent-soft: rgba(29, 107, 136, 0.1);
+  --accent-line: rgba(29, 107, 136, 0.32);
+  --warm-glint: #9c7f57;
+  --danger: #b43c3c;
+  --danger-soft: rgba(180, 60, 60, 0.09);
+  --success: #1f6f54;
+  --success-soft: rgba(31, 111, 84, 0.1);
+
+  --hairline: rgba(18, 27, 39, 0.1);
+  --hairline-strong: rgba(18, 27, 39, 0.18);
+
+  --radius-panel: 1.25rem;
+  --radius-control: 0.75rem;
+  --radius-pill: 999px;
+
+  color-scheme: light;
+}
+
+html[data-theme='moonlit'] {
+  --bg: #090e16;
+  --bg-elevated: #0f1623;
+  --bg-subtle: #151e2e;
+  --bg-active-pill: rgba(237, 242, 247, 0.11);
+  --bg-hover: rgba(142, 220, 245, 0.08);
+
+  --ink: #edf2f7;
+  --ink-secondary: #a7b8cc;
+  --ink-tertiary: #8194ad;
+  --ink-inverse: #090e16;
+
+  --accent: #8edcf5;
+  --accent-soft: rgba(142, 220, 245, 0.14);
+  --accent-line: rgba(142, 220, 245, 0.34);
+  --warm-glint: #e8d9c5;
+  --danger: #f28b82;
+  --danger-soft: rgba(242, 139, 130, 0.12);
+  --success: #7fd4b3;
+  --success-soft: rgba(127, 212, 179, 0.12);
+
+  --hairline: rgba(237, 242, 247, 0.1);
+  --hairline-strong: rgba(237, 242, 247, 0.18);
+
+  color-scheme: dark;
+}

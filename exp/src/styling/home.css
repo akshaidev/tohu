@@ -1,0 +1,40 @@
+.home-shell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(2rem, 4.5vw, 3.5rem) clamp(2rem, 5vw, 4rem);
+  background-color: var(--bg);
+  min-height: 0;
+  gap: 1.5rem;
+}
+
+.home-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.home-greeting {
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 3vw, 2.4rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  margin: 0;
+  color: var(--ink);
+}
+
+.home-meta {
+  font-size: 0.9375rem;
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+.home-error {
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.9rem;
+  align-self: flex-start;
+}
