@@ -25,12 +25,9 @@ import {
   warmRecaptchaWorker,
 } from './services/bridge';
 
-type MasterScreen = 'home';
-
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [session, setSession] = useState<AuthSession | null>(readStoredSession);
-  const [activeScreen] = useState<MasterScreen>('home');
   const [themeTransition, setThemeTransition] = useState<{
     targetTheme: ThemeMode;
     origin: TransitionOrigin;
@@ -129,14 +126,6 @@ export function App() {
     [theme, themeTransition]
   );
 
-  const handleToggleTheme = useCallback(
-    (origin?: TransitionOrigin) => {
-      const next: ThemeMode = theme === 'dawn' ? 'moonlit' : 'dawn';
-      beginThemeTransition(next, origin);
-    },
-    [theme, beginThemeTransition]
-  );
-
   const handleTransitionMidpoint = useCallback(() => {
     setThemeTransition((current) => {
       if (current) {
@@ -166,14 +155,13 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <div className="app-root">
         <WindowBar
-          screenName={session ? activeScreen : null}
           session={session}
           theme={theme}
           batches={batches}
           selectedBatchHash={selectedBatchHash}
           loadingBatches={loadingBatches}
           onSelectBatch={handleSelectBatch}
-          onToggleTheme={handleToggleTheme}
+          onSelectTheme={beginThemeTransition}
           onSignOut={handleSignOut}
         />
         {session ? (

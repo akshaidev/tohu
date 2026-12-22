@@ -107,7 +107,7 @@ function getAudioContext(): AudioContext | null {
     if (!AudioCtor) return null;
     sharedAudioCtx = new AudioCtor();
   }
-  if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => {});
+  if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume().catch(() => { });
   return sharedAudioCtx;
 }
 
@@ -432,27 +432,43 @@ function WhiteLilyGarden() {
     d: string; bx: number; by: number; scale: number; rot: number;
     leaves?: string[]; bud?: { x: number; y: number; rot: number }; delay: number; dur: string;
   }> = [
-    { d: 'M68 290 C66 226 58 176 74 114', bx: 75, by: 108, scale: 0.96, rot: -10, delay: 40, dur: '7.4s',
-      leaves: ['M64 236 C34 214 14 208 2 216 C26 234 46 240 64 236 Z', 'M68 228 C96 208 118 204 134 212 C110 228 88 234 68 228 Z'],
-      bud: { x: 42, y: 158, rot: -32 } },
-    { d: 'M162 290 C158 234 148 192 162 146', bx: 163, by: 140, scale: 0.78, rot: 14, delay: 160, dur: '8.2s',
-      leaves: ['M156 244 C132 224 112 222 100 230 C120 242 140 246 156 244 Z'] },
-    { d: 'M256 290 C258 248 264 218 250 182', bx: 249, by: 176, scale: 0.66, rot: -16, delay: 260, dur: '7.8s',
-      leaves: ['M256 248 C280 232 298 230 310 238 C290 248 272 252 256 248 Z'] },
-    { d: 'M468 290 C464 238 456 196 472 148', bx: 473, by: 142, scale: 0.76, rot: -8, delay: 190, dur: '8.6s',
-      leaves: ['M464 242 C436 226 416 224 402 232 C424 242 446 246 464 242 Z', 'M468 234 C494 218 514 218 526 226 C504 236 486 240 468 234 Z'] },
-    { d: 'M556 290 C562 232 574 186 560 128', bx: 559, by: 122, scale: 0.88, rot: 10, delay: 90, dur: '7.6s',
-      leaves: ['M562 236 C590 218 612 214 626 224 C602 236 580 242 562 236 Z'],
-      bud: { x: 590, y: 172, rot: 28 } },
-    { d: 'M642 290 C638 248 632 220 644 184', bx: 645, by: 178, scale: 0.62, rot: 20, delay: 340, dur: '8.9s' },
-    { d: 'M1134 290 C1132 246 1126 214 1142 172', bx: 1143, by: 166, scale: 0.72, rot: -14, delay: 240, dur: '8.1s',
-      leaves: ['M1132 242 C1106 224 1086 222 1072 230 C1094 242 1114 246 1132 242 Z'] },
-    { d: 'M1268 290 C1272 232 1282 184 1266 130', bx: 1265, by: 124, scale: 0.9, rot: -12, delay: 120, dur: '7.5s',
-      leaves: ['M1270 236 C1242 218 1220 216 1206 224 C1228 238 1250 242 1270 236 Z', 'M1274 228 C1304 210 1326 208 1340 218 C1316 232 1294 236 1274 228 Z'],
-      bud: { x: 1298, y: 176, rot: 30 } },
-    { d: 'M1368 290 C1372 222 1384 170 1368 106', bx: 1367, by: 100, scale: 0.98, rot: 8, delay: 60, dur: '8.3s',
-      leaves: ['M1370 232 C1398 212 1420 208 1434 216 C1410 232 1390 238 1370 232 Z'] },
-  ];
+      {
+        d: 'M68 290 C66 226 58 176 74 114', bx: 75, by: 108, scale: 0.96, rot: -10, delay: 40, dur: '7.4s',
+        leaves: ['M64 236 C34 214 14 208 2 216 C26 234 46 240 64 236 Z', 'M68 228 C96 208 118 204 134 212 C110 228 88 234 68 228 Z'],
+        bud: { x: 42, y: 158, rot: -32 }
+      },
+      {
+        d: 'M162 290 C158 234 148 192 162 146', bx: 163, by: 140, scale: 0.78, rot: 14, delay: 160, dur: '8.2s',
+        leaves: ['M156 244 C132 224 112 222 100 230 C120 242 140 246 156 244 Z']
+      },
+      {
+        d: 'M256 290 C258 248 264 218 250 182', bx: 249, by: 176, scale: 0.66, rot: -16, delay: 260, dur: '7.8s',
+        leaves: ['M256 248 C280 232 298 230 310 238 C290 248 272 252 256 248 Z']
+      },
+      {
+        d: 'M468 290 C464 238 456 196 472 148', bx: 473, by: 142, scale: 0.76, rot: -8, delay: 190, dur: '8.6s',
+        leaves: ['M464 242 C436 226 416 224 402 232 C424 242 446 246 464 242 Z', 'M468 234 C494 218 514 218 526 226 C504 236 486 240 468 234 Z']
+      },
+      {
+        d: 'M556 290 C562 232 574 186 560 128', bx: 559, by: 122, scale: 0.88, rot: 10, delay: 90, dur: '7.6s',
+        leaves: ['M562 236 C590 218 612 214 626 224 C602 236 580 242 562 236 Z'],
+        bud: { x: 590, y: 172, rot: 28 }
+      },
+      { d: 'M642 290 C638 248 632 220 644 184', bx: 645, by: 178, scale: 0.62, rot: 20, delay: 340, dur: '8.9s' },
+      {
+        d: 'M1134 290 C1132 246 1126 214 1142 172', bx: 1143, by: 166, scale: 0.72, rot: -14, delay: 240, dur: '8.1s',
+        leaves: ['M1132 242 C1106 224 1086 222 1072 230 C1094 242 1114 246 1132 242 Z']
+      },
+      {
+        d: 'M1268 290 C1272 232 1282 184 1266 130', bx: 1265, by: 124, scale: 0.9, rot: -12, delay: 120, dur: '7.5s',
+        leaves: ['M1270 236 C1242 218 1220 216 1206 224 C1228 238 1250 242 1270 236 Z', 'M1274 228 C1304 210 1326 208 1340 218 C1316 232 1294 236 1274 228 Z'],
+        bud: { x: 1298, y: 176, rot: 30 }
+      },
+      {
+        d: 'M1368 290 C1372 222 1384 170 1368 106', bx: 1367, by: 100, scale: 0.98, rot: 8, delay: 60, dur: '8.3s',
+        leaves: ['M1370 232 C1398 212 1420 208 1434 216 C1410 232 1390 238 1370 232 Z']
+      },
+    ];
 
   return (
     <div className="lily-garden" aria-hidden="true">
@@ -572,16 +588,16 @@ function SpiderLilyGarden() {
     d: string; bx: number; by: number; scale: number; rot: number;
     delay: number; dur: string;
   }> = [
-    { d: 'M62 290 C58 228 52 174 68 112', bx: 68, by: 112, scale: 1.0, rot: -6, delay: 40, dur: '7.2s' },
-    { d: 'M154 290 C148 238 140 198 156 156', bx: 156, by: 156, scale: 0.78, rot: 12, delay: 170, dur: '8.1s' },
-    { d: 'M246 290 C248 250 254 218 240 186', bx: 240, by: 186, scale: 0.66, rot: -14, delay: 290, dur: '7.6s' },
-    { d: 'M468 290 C464 238 456 196 474 148', bx: 474, by: 148, scale: 0.78, rot: -8, delay: 200, dur: '8.4s' },
-    { d: 'M558 290 C564 230 574 182 558 124', bx: 558, by: 124, scale: 0.92, rot: 8, delay: 90, dur: '7.5s' },
-    { d: 'M644 290 C638 248 632 218 646 184', bx: 646, by: 184, scale: 0.64, rot: 18, delay: 350, dur: '8.7s' },
-    { d: 'M1132 290 C1130 246 1124 214 1140 176', bx: 1140, by: 176, scale: 0.72, rot: -10, delay: 240, dur: '8.0s' },
-    { d: 'M1268 290 C1272 232 1280 186 1264 134', bx: 1264, by: 134, scale: 0.92, rot: -10, delay: 120, dur: '7.3s' },
-    { d: 'M1368 290 C1372 222 1384 168 1368 106', bx: 1368, by: 106, scale: 1.0, rot: 6, delay: 60, dur: '8.2s' },
-  ];
+      { d: 'M62 290 C58 228 52 174 68 112', bx: 68, by: 112, scale: 1.0, rot: -6, delay: 40, dur: '7.2s' },
+      { d: 'M154 290 C148 238 140 198 156 156', bx: 156, by: 156, scale: 0.78, rot: 12, delay: 170, dur: '8.1s' },
+      { d: 'M246 290 C248 250 254 218 240 186', bx: 240, by: 186, scale: 0.66, rot: -14, delay: 290, dur: '7.6s' },
+      { d: 'M468 290 C464 238 456 196 474 148', bx: 474, by: 148, scale: 0.78, rot: -8, delay: 200, dur: '8.4s' },
+      { d: 'M558 290 C564 230 574 182 558 124', bx: 558, by: 124, scale: 0.92, rot: 8, delay: 90, dur: '7.5s' },
+      { d: 'M644 290 C638 248 632 218 646 184', bx: 646, by: 184, scale: 0.64, rot: 18, delay: 350, dur: '8.7s' },
+      { d: 'M1132 290 C1130 246 1124 214 1140 176', bx: 1140, by: 176, scale: 0.72, rot: -10, delay: 240, dur: '8.0s' },
+      { d: 'M1268 290 C1272 232 1280 186 1264 134', bx: 1264, by: 134, scale: 0.92, rot: -10, delay: 120, dur: '7.3s' },
+      { d: 'M1368 290 C1372 222 1384 168 1368 106', bx: 1368, by: 106, scale: 1.0, rot: 6, delay: 60, dur: '8.2s' },
+    ];
 
   return (
     <div className="lily-garden" aria-hidden="true">
@@ -1497,7 +1513,7 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
   const emailLooksValid = useMemo(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()), [email]);
 
   useEffect(() => {
-    warmRecaptchaWorker().catch(() => {});
+    warmRecaptchaWorker().catch(() => { });
     return () => { if (authTimerRef.current !== null) window.clearTimeout(authTimerRef.current); };
   }, []);
 
@@ -1523,11 +1539,11 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
   );
 
   useEffect(() => {
-    let cleanup = () => {};
+    let cleanup = () => { };
     subscribeSsoEvents(
       (session) => { setBusy(false); triggerSuccessHandoff(session); },
       (message) => { setBusy(false); raiseError(message); }
-    ).then((unlisten) => { cleanup = unlisten; }).catch(() => {});
+    ).then((unlisten) => { cleanup = unlisten; }).catch(() => { });
     return () => cleanup();
   }, [triggerSuccessHandoff, raiseError]);
 
@@ -1623,16 +1639,16 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
 
   return (
     <main className="login-shell" data-theme={theme}>
-      {/* Floating Garden / Midnight switcher directly over open sky */}
+      {/* Floating Garden / Abyss switcher directly over open sky */}
       <div className="realm-switcher" role="group" aria-label="Switch world theme">
         <motion.span className="realm-switcher__pill" aria-hidden="true" initial={false} animate={{ x: theme === 'moonlit' ? '100%' : '0%' }} transition={FLUID_SPRING} />
         <button type="button" className={`realm-switcher__btn ${theme === 'dawn' ? 'is-active' : ''}`} aria-pressed={theme === 'dawn'} aria-label="Garden (Light theme)" onClick={(e) => handleSelectRealm('dawn', e)}>
           <RealmSunIcon size={13} />
           <span className="realm-switcher__label">Garden</span>
         </button>
-        <button type="button" className={`realm-switcher__btn ${theme === 'moonlit' ? 'is-active' : ''}`} aria-pressed={theme === 'moonlit'} aria-label="Midnight (Dark theme)" onClick={(e) => handleSelectRealm('moonlit', e)}>
+        <button type="button" className={`realm-switcher__btn ${theme === 'moonlit' ? 'is-active' : ''}`} aria-pressed={theme === 'moonlit'} aria-label="Abyss (Dark theme)" onClick={(e) => handleSelectRealm('moonlit', e)}>
           <RealmMoonIcon size={12} />
-          <span className="realm-switcher__label">Midnight</span>
+          <span className="realm-switcher__label">Abyss</span>
         </button>
       </div>
 

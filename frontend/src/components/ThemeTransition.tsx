@@ -238,7 +238,7 @@ export function ThemeTransition({
   }, [expandDuration, revealDuration]);
 
   const realmClass = targetTheme === 'dawn' ? 'garden' : 'midnight';
-  const label = targetTheme === 'dawn' ? 'Garden' : 'Midnight';
+  const label = targetTheme === 'dawn' ? 'Garden' : 'Abyss';
   const style = {
     '--origin-x': `${origin.x}px`,
     '--origin-y': `${origin.y}px`,
