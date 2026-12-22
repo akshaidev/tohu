@@ -51,6 +51,7 @@ type SoundKind = 'tab' | 'digit' | 'backspace' | 'ripple' | 'peek' | 'flip' | 's
 
 interface LoginScreenProps {
   onAuthenticated: (session: AuthSession) => void;
+  onRequestTheme?: (target: ThemeKind, origin: { x: number; y: number }) => void;
 }
 
 interface PointerFieldState {
@@ -1457,7 +1458,7 @@ function MagneticButton({ disabled, reducedMotion, children }: { disabled: boole
 }
 
 /* Main LoginScreen */
-export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
+export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProps) {
   const [mode, setMode] = useState<AuthMode>('phone');
   const [modeDir, setModeDir] = useState<1 | -1>(1);
   const [phone, setPhone] = useState('');
@@ -1556,9 +1557,17 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
     setError(null); setNotice(null); playSound(soundEnabled, 'tab'); setSpinCount((n) => n + (next === 'email' ? 1 : -1));
   }
 
-  function handleSelectRealm(target: ThemeKind) {
+  function handleSelectRealm(target: ThemeKind, e: ReactMouseEvent<HTMLButtonElement>) {
     if (target === theme) return;
-    setAppTheme(target, theme); playSound(soundEnabled, 'tab'); setSpinCount((n) => n + (target === 'moonlit' ? 1 : -1));
+    const rect = e.currentTarget.getBoundingClientRect();
+    const origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    if (onRequestTheme) {
+      onRequestTheme(target, origin);
+    } else {
+      setAppTheme(target, theme);
+    }
+    playSound(soundEnabled, 'tab');
+    setSpinCount((n) => n + (target === 'moonlit' ? 1 : -1));
   }
 
   function handleSpinStar() { setSpinCount((n) => n + 1); setPulseKey((k) => k + 1); playSound(soundEnabled, 'digit', spinCount % PENTATONIC.length); }
@@ -1617,11 +1626,11 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
       {/* Floating Garden / Midnight switcher directly over open sky */}
       <div className="realm-switcher" role="group" aria-label="Switch world theme">
         <motion.span className="realm-switcher__pill" aria-hidden="true" initial={false} animate={{ x: theme === 'moonlit' ? '100%' : '0%' }} transition={FLUID_SPRING} />
-        <button type="button" className={`realm-switcher__btn ${theme === 'dawn' ? 'is-active' : ''}`} aria-pressed={theme === 'dawn'} aria-label="Garden (Light theme)" onClick={() => handleSelectRealm('dawn')}>
+        <button type="button" className={`realm-switcher__btn ${theme === 'dawn' ? 'is-active' : ''}`} aria-pressed={theme === 'dawn'} aria-label="Garden (Light theme)" onClick={(e) => handleSelectRealm('dawn', e)}>
           <RealmSunIcon size={13} />
           <span className="realm-switcher__label">Garden</span>
         </button>
-        <button type="button" className={`realm-switcher__btn ${theme === 'moonlit' ? 'is-active' : ''}`} aria-pressed={theme === 'moonlit'} aria-label="Midnight (Dark theme)" onClick={() => handleSelectRealm('moonlit')}>
+        <button type="button" className={`realm-switcher__btn ${theme === 'moonlit' ? 'is-active' : ''}`} aria-pressed={theme === 'moonlit'} aria-label="Midnight (Dark theme)" onClick={(e) => handleSelectRealm('moonlit', e)}>
           <RealmMoonIcon size={12} />
           <span className="realm-switcher__label">Midnight</span>
         </button>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, LogOut, Moon, Sun, User } from 'lucide-react';
 import { TACTILE_SPRING } from '../configuration/motion';
+import type { TransitionOrigin } from './ThemeTransition';
 import type { ThemeMode } from '../configuration/theme';
 import { detectSemester, type DegreeBatch } from '../services/semester';
 import type { AuthSession } from '../services/session';
@@ -13,7 +14,7 @@ interface ProfileMenuProps {
   selectedBatchHash: string | null;
   loadingBatches: boolean;
   onSelectBatch: (batch: DegreeBatch) => void;
-  onToggleTheme: () => void;
+  onToggleTheme: (origin?: TransitionOrigin) => void;
   onSignOut: () => void;
 }
 
@@ -174,7 +175,16 @@ export function ProfileMenu({
                 type="button"
                 role="menuitem"
                 className="profile-row"
-                onClick={onToggleTheme}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const origin = {
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                  };
+                  setOpen(false);
+                  setSemestersExpanded(false);
+                  onToggleTheme(origin);
+                }}
               >
                 <div className="profile-row-copy">
                   <span className="profile-row-label">Appearance</span>

@@ -1,5 +1,6 @@
 import { BrandMark } from './BrandMark';
 import { ProfileMenu } from './ProfileMenu';
+import type { TransitionOrigin } from './ThemeTransition';
 import type { ThemeMode } from '../configuration/theme';
 import type { DegreeBatch } from '../services/semester';
 import type { AuthSession } from '../services/session';
@@ -12,7 +13,7 @@ interface WindowBarProps {
   selectedBatchHash: string | null;
   loadingBatches: boolean;
   onSelectBatch: (batch: DegreeBatch) => void;
-  onToggleTheme: () => void;
+  onToggleTheme: (origin?: TransitionOrigin) => void;
   onSignOut: () => void;
 }
 

@@ -1,9 +1,9 @@
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
-use crate::models::AuthSession;
+use crate::models::{AuthSession, DegreeBatch};
 use crate::newton_client::NewtonClient;
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
-use crate::sso_window::open_newton_sso;
+use crate::sso_window::{open_newton_sso, SsoState};
 
 fn normalize_indian_phone(raw: &str) -> Result<String, String> {
     let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -17,6 +17,11 @@ fn normalize_indian_phone(raw: &str) -> Result<String, String> {
 #[tauri::command]
 pub fn warm_recaptcha(app: AppHandle) -> Result<(), String> {
     ensure_hidden_window(&app)
+}
+
+#[tauri::command]
+pub fn clear_newton_session(app: AppHandle) {
+    app.state::<SsoState>().mark_clear_needed();
 }
 
 #[tauri::command]
@@ -82,9 +87,18 @@ pub async fn verify_stored_session(
         Ok(session) => Ok(session),
         Err(err) => {
             if err == "UNAUTHORIZED" {
+                app.state::<SsoState>().mark_clear_needed();
                 let _ = ensure_hidden_window(&app);
             }
             Err(err)
         }
     }
+}
+
+#[tauri::command]
+pub async fn fetch_degree_batches(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+) -> Result<Vec<DegreeBatch>, String> {
+    client.fetch_degree_batches(&access_token).await
 }

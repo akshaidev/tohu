@@ -11,6 +11,27 @@ pub struct AuthSession {
     pub avatar: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubjectStub {
+    pub hash: String,
+    pub name: String,
+    #[serde(rename = "fullName")]
+    pub full_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DegreeBatch {
+    pub hash: String,
+    pub label: String,
+    #[serde(rename = "fullLabel")]
+    pub full_label: String,
+    #[serde(rename = "isActive")]
+    pub is_active: bool,
+    #[serde(rename = "isOngoing")]
+    pub is_ongoing: bool,
+    pub subjects: Vec<SubjectStub>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct NewtonLoginResponse {
     pub access_token: Option<String>,

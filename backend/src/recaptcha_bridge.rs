@@ -1,5 +1,7 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::oneshot;
 use url::Url;
@@ -10,12 +12,14 @@ pub const RECAPTCHA_WINDOW_LABEL: &str = "tohu-recaptcha-worker";
 
 pub struct RecaptchaBridge {
     pending: Mutex<Option<oneshot::Sender<Result<String, String>>>>,
+    page_ready: AtomicBool,
 }
 
 impl RecaptchaBridge {
     pub fn new() -> Self {
         Self {
             pending: Mutex::new(None),
+            page_ready: AtomicBool::new(false),
         }
     }
 
@@ -25,6 +29,21 @@ impl RecaptchaBridge {
                 let _ = sender.send(result);
             }
         }
+    }
+
+    pub fn has_pending(&self) -> bool {
+        self.pending
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn set_page_ready(&self, ready: bool) {
+        self.page_ready.store(ready, Ordering::SeqCst);
+    }
+
+    pub fn is_page_ready(&self) -> bool {
+        self.page_ready.load(Ordering::SeqCst)
     }
 }
 
@@ -80,24 +99,54 @@ fn init_script() -> String {
     )
 }
 
+fn trigger_script() -> &'static str {
+    r#"
+    (function waitAndRun(attempt) {
+      if (typeof window.__tohuExecuteRecaptcha === 'function' && document.readyState !== 'loading') {
+        window.__tohuExecuteRecaptcha();
+        return;
+      }
+      if (attempt > 40) {
+        window.location.href = 'tohu-ipc://recaptcha-error?message=Timed%20out%20waiting%20for%20Newton%20session';
+        return;
+      }
+      setTimeout(() => waitAndRun(attempt + 1), 150);
+    })(0);
+    "#
+}
+
 pub fn ensure_hidden_window(app: &AppHandle) -> Result<(), String> {
     if app.get_webview_window(RECAPTCHA_WINDOW_LABEL).is_some() {
         return Ok(());
     }
 
+    app.state::<RecaptchaBridge>().set_page_ready(false);
+
     let url = Url::parse(NEWTON_LOGIN_URL).map_err(|e| e.to_string())?;
-    let handle = app.clone();
+    let nav_handle = app.clone();
+    let load_handle = app.clone();
 
     WebviewWindowBuilder::new(app, RECAPTCHA_WINDOW_LABEL, WebviewUrl::External(url))
         .visible(false)
         .focused(false)
         .skip_taskbar(true)
         .initialization_script(&init_script())
+        .on_page_load(move |window, payload| {
+            if payload.event() == PageLoadEvent::Finished
+                && payload.url().host_str() == Some("my.newtonschool.co")
+            {
+                let bridge = load_handle.state::<RecaptchaBridge>();
+                bridge.set_page_ready(true);
+                if bridge.has_pending() {
+                    let _ = window.eval(trigger_script());
+                }
+            }
+        })
         .on_navigation(move |nav_url| {
             if nav_url.scheme() != "tohu-ipc" {
                 return true;
             }
-            let bridge = handle.state::<RecaptchaBridge>();
+            let bridge = nav_handle.state::<RecaptchaBridge>();
             match nav_url.host_str() {
                 Some("recaptcha") => {
                     let token = nav_url
@@ -128,6 +177,7 @@ pub fn ensure_hidden_window(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn close_hidden_window(app: &AppHandle) {
+    app.state::<RecaptchaBridge>().set_page_ready(false);
     if let Some(win) = app.get_webview_window(RECAPTCHA_WINDOW_LABEL) {
         let _ = win.close();
     }
@@ -137,36 +187,24 @@ pub async fn execute_recaptcha(app: &AppHandle) -> Result<String, String> {
     ensure_hidden_window(app)?;
 
     let (tx, rx) = oneshot::channel();
-    {
+    let ready = {
         let bridge = app.state::<RecaptchaBridge>();
         let mut guard = bridge
             .pending
             .lock()
             .map_err(|_| "Recaptcha lock poisoned".to_string())?;
         *guard = Some(tx);
+        bridge.is_page_ready()
+    };
+
+    if ready {
+        let window = app
+            .get_webview_window(RECAPTCHA_WINDOW_LABEL)
+            .ok_or_else(|| "Hidden reCAPTCHA window unavailable".to_string())?;
+        window
+            .eval(trigger_script())
+            .map_err(|e| format!("Failed to invoke reCAPTCHA: {}", e))?;
     }
-
-    let trigger_script = r#"
-      (function waitAndRun(attempt) {
-        if (typeof window.__tohuExecuteRecaptcha === 'function' && document.readyState !== 'loading') {
-          window.__tohuExecuteRecaptcha();
-          return;
-        }
-        if (attempt > 40) {
-          window.location.href = 'tohu-ipc://recaptcha-error?message=Timed%20out%20waiting%20for%20Newton%20session';
-          return;
-        }
-        setTimeout(() => waitAndRun(attempt + 1), 150);
-      })(0);
-    "#;
-
-    let window = app
-        .get_webview_window(RECAPTCHA_WINDOW_LABEL)
-        .ok_or_else(|| "Hidden reCAPTCHA window unavailable".to_string())?;
-
-    window
-        .eval(trigger_script)
-        .map_err(|e| format!("Failed to invoke reCAPTCHA: {}", e))?;
 
     match tokio::time::timeout(Duration::from_secs(18), rx).await {
         Ok(Ok(result)) => result,

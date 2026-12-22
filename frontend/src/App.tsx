@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { WindowBar } from './components/WindowBar';
+import { ThemeTransition, type TransitionOrigin } from './components/ThemeTransition';
 import { LoginScreen } from './screens/LoginScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { applyTheme, readInitialTheme, type ThemeMode } from './configuration/theme';
@@ -18,6 +19,7 @@ import {
   type DegreeBatch,
 } from './services/semester';
 import {
+  clearNewtonSession,
   fetchDegreeBatches,
   verifyStoredSession,
   warmRecaptchaWorker,
@@ -29,6 +31,10 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [session, setSession] = useState<AuthSession | null>(readStoredSession);
   const [activeScreen] = useState<MasterScreen>('home');
+  const [themeTransition, setThemeTransition] = useState<{
+    targetTheme: ThemeMode;
+    origin: TransitionOrigin;
+  } | null>(null);
 
   const [batches, setBatches] = useState<DegreeBatch[]>([]);
   const [selectedBatchHash, setSelectedBatchHashState] = useState<string | null>(null);
@@ -46,6 +52,7 @@ export function App() {
     setBatches([]);
     setSelectedBatchHashState(null);
     setBatchError(null);
+    clearNewtonSession().catch(() => {});
     warmRecaptchaWorker().catch(() => {});
   }, []);
 
@@ -107,8 +114,40 @@ export function App() {
     };
   }, [session, handleSignOut]);
 
-  const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dawn' ? 'moonlit' : 'dawn'));
+  const beginThemeTransition = useCallback(
+    (targetTheme: ThemeMode, origin?: TransitionOrigin) => {
+      if (themeTransition || targetTheme === theme) return;
+      const fallbackOrigin = {
+        x: window.innerWidth - 48,
+        y: 28,
+      };
+      setThemeTransition({
+        targetTheme,
+        origin: origin ?? fallbackOrigin,
+      });
+    },
+    [theme, themeTransition]
+  );
+
+  const handleToggleTheme = useCallback(
+    (origin?: TransitionOrigin) => {
+      const next: ThemeMode = theme === 'dawn' ? 'moonlit' : 'dawn';
+      beginThemeTransition(next, origin);
+    },
+    [theme, beginThemeTransition]
+  );
+
+  const handleTransitionMidpoint = useCallback(() => {
+    setThemeTransition((current) => {
+      if (current) {
+        setTheme(current.targetTheme);
+      }
+      return current;
+    });
+  }, []);
+
+  const handleTransitionComplete = useCallback(() => {
+    setThemeTransition(null);
   }, []);
 
   const handleAuthenticated = useCallback((nextSession: AuthSession) => {
@@ -144,7 +183,18 @@ export function App() {
             batchError={batchError}
           />
         ) : (
-          <LoginScreen onAuthenticated={handleAuthenticated} />
+          <LoginScreen
+            onAuthenticated={handleAuthenticated}
+            onRequestTheme={beginThemeTransition}
+          />
+        )}
+        {themeTransition && (
+          <ThemeTransition
+            targetTheme={themeTransition.targetTheme}
+            origin={themeTransition.origin}
+            onMidpoint={handleTransitionMidpoint}
+            onComplete={handleTransitionComplete}
+          />
         )}
       </div>
     </MotionConfig>

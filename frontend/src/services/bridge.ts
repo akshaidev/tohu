@@ -7,6 +7,10 @@ export function warmRecaptchaWorker(): Promise<void> {
   return invoke<void>('warm_recaptcha');
 }
 
+export function clearNewtonSession(): Promise<void> {
+  return invoke<void>('clear_newton_session');
+}
+
 export function sendPhoneOtp(phone: string): Promise<string> {
   return invoke<string>('send_phone_otp', { phone });
 }
