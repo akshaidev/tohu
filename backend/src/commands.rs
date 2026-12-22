@@ -1,6 +1,6 @@
 use tauri::{AppHandle, Manager, State};
 
-use crate::models::{AuthSession, DegreeBatch};
+use crate::models::{AuthSession, BatchPerformanceMetrics, DegreeBatch};
 use crate::newton_client::NewtonClient;
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
 use crate::sso_window::{open_newton_sso, SsoState};
@@ -101,4 +101,15 @@ pub async fn fetch_degree_batches(
     access_token: String,
 ) -> Result<Vec<DegreeBatch>, String> {
     client.fetch_degree_batches(&access_token).await
+}
+
+#[tauri::command]
+pub async fn fetch_batch_performance(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    batch_hash: String,
+) -> Result<BatchPerformanceMetrics, String> {
+    client
+        .fetch_batch_performance(&access_token, &batch_hash)
+        .await
 }

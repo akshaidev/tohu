@@ -62,3 +62,22 @@ pub struct NewtonMeResponse {
     pub phone: Option<String>,
     pub avatar: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AcademicMetric {
+    pub completed: u64,
+    pub total: u64,
+    pub pct: f64,
+    pub pending: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchPerformanceMetrics {
+    #[serde(rename = "totalLectures")]
+    pub total_lectures: u64,
+    #[serde(rename = "totalLecturesAttended")]
+    pub total_lectures_attended: u64,
+    pub assignments: AcademicMetric,
+    pub quizzes: AcademicMetric,
+    pub contests: AcademicMetric,
+}

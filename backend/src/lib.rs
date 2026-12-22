@@ -25,6 +25,7 @@ pub fn run() {
             commands::open_newton_login,
             commands::verify_stored_session,
             commands::fetch_degree_batches,
+            commands::fetch_batch_performance,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tohu");

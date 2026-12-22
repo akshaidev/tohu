@@ -9,8 +9,8 @@ use crate::config::{
     NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET, NEWTON_LOGIN_URL, USER_AGENT,
 };
 use crate::models::{
-    AuthSession, DegreeBatch, NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse,
-    SubjectStub,
+    AcademicMetric, AuthSession, BatchPerformanceMetrics, DegreeBatch, NewtonLoginResponse,
+    NewtonMeResponse, NewtonMessageResponse, SubjectStub,
 };
 
 pub struct NewtonClient {
@@ -434,6 +434,83 @@ impl NewtonClient {
         });
 
         Ok(batches)
+    }
+
+    fn build_metric(completed: u64, total: u64) -> AcademicMetric {
+        let pct = if total > 0 {
+            (completed as f64 / total as f64) * 100.0
+        } else {
+            0.0
+        };
+        AcademicMetric {
+            completed,
+            total,
+            pct,
+            pending: total.saturating_sub(completed),
+        }
+    }
+
+    pub async fn fetch_batch_performance(
+        &self,
+        access_token: &str,
+        batch_hash: &str,
+    ) -> Result<BatchPerformanceMetrics, String> {
+        let mut headers = HeaderMap::new();
+        headers.insert(UA_HEADER, HeaderValue::from_static(USER_AGENT));
+        headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+        let bearer = HeaderValue::from_str(&format!("Bearer {}", access_token))
+            .map_err(|_| "Invalid token format".to_string())?;
+        headers.insert(AUTHORIZATION, bearer);
+
+        let response = self
+            .http
+            .get(format!(
+                "{}/api/v2/course/h/{}/self_performance/",
+                NEWTON_BASE_URL, batch_hash
+            ))
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if response.status().as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        if !response.status().is_success() {
+            return Err(format!(
+                "Performance fetch failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("Invalid performance payload: {}", e))?;
+
+        let num = |key: &str| data.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+
+        let total_lectures = num("total_lectures");
+        let total_lectures_attended = num("total_lectures_attended");
+
+        let assign_total = num("total_assignment_questions");
+        let assign_completed = num("total_completed_assignment_questions");
+
+        let quiz_total = num("total_assessments");
+        let quiz_completed = num("total_completed_assessments");
+
+        let contest_total = num("total_contest_questions") + num("total_contest_assessments");
+        let contest_completed =
+            num("total_completed_contest_questions") + num("total_completed_contest_assessments");
+
+        Ok(BatchPerformanceMetrics {
+            total_lectures,
+            total_lectures_attended,
+            assignments: Self::build_metric(assign_completed, assign_total),
+            quizzes: Self::build_metric(quiz_completed, quiz_total),
+            contests: Self::build_metric(contest_completed, contest_total),
+        })
     }
 
     async fn execute_login(&self, payload: serde_json::Value) -> Result<AuthSession, String> {

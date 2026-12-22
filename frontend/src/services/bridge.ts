@@ -41,8 +41,33 @@ export function verifyStoredSession(
   });
 }
 
+export interface AcademicMetric {
+  completed: number;
+  total: number;
+  pct: number;
+  pending: number;
+}
+
+export interface BatchPerformanceMetrics {
+  totalLectures: number;
+  totalLecturesAttended: number;
+  assignments: AcademicMetric;
+  quizzes: AcademicMetric;
+  contests: AcademicMetric;
+}
+
 export function fetchDegreeBatches(accessToken: string): Promise<DegreeBatch[]> {
   return invoke<DegreeBatch[]>('fetch_degree_batches', { accessToken });
+}
+
+export function fetchBatchPerformance(
+  accessToken: string,
+  batchHash: string
+): Promise<BatchPerformanceMetrics> {
+  return invoke<BatchPerformanceMetrics>('fetch_batch_performance', {
+    accessToken,
+    batchHash,
+  });
 }
 
 export async function subscribeSsoEvents(
