@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { AuthSession } from './session';
+import type { DegreeBatch } from './semester';
 
 export function warmRecaptchaWorker(): Promise<void> {
   return invoke<void>('warm_recaptcha');
@@ -34,6 +35,10 @@ export function verifyStoredSession(
     accessToken,
     refreshToken: refreshToken ?? null,
   });
+}
+
+export function fetchDegreeBatches(accessToken: string): Promise<DegreeBatch[]> {
+  return invoke<DegreeBatch[]>('fetch_degree_batches', { accessToken });
 }
 
 export async function subscribeSsoEvents(

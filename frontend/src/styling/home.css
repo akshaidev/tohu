@@ -2,16 +2,21 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  align-items: flex-start;
-  padding: clamp(2.5rem, 6vw, 5rem);
-  gap: 1.25rem;
+  padding: clamp(2rem, 4.5vw, 3.5rem) clamp(2rem, 5vw, 4rem);
   background-color: var(--bg);
+  min-height: 0;
+  gap: 1.5rem;
+}
+
+.home-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
 }
 
 .home-greeting {
   font-family: var(--font-display);
-  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-size: clamp(1.75rem, 3vw, 2.4rem);
   font-weight: 500;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -20,27 +25,16 @@
 }
 
 .home-meta {
-  font-size: 1rem;
+  font-size: 0.9375rem;
   color: var(--ink-secondary);
   margin: 0;
 }
 
-.home-signout-btn {
-  margin-top: 0.5rem;
-  height: 40px;
-  padding: 0 18px;
+.home-error {
+  padding: 10px 14px;
   border-radius: var(--radius-control);
-  border: 1px solid var(--hairline-strong);
-  background-color: var(--bg-elevated);
-  color: var(--ink);
+  background-color: var(--danger-soft);
+  color: var(--danger);
   font-size: 0.9rem;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.home-signout-btn:hover {
-  background-color: var(--bg-hover);
-  border-color: var(--accent-line);
+  align-self: flex-start;
 }
