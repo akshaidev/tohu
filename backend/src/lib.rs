@@ -28,6 +28,7 @@ pub fn run() {
             commands::fetch_degree_batches,
             commands::fetch_batch_performance,
             commands::fetch_all_lectures,
+            commands::fetch_course_lecture_recordings,
             commands::fetch_assignments,
             commands::fetch_assessments,
             commands::fetch_contests,

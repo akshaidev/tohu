@@ -11,12 +11,12 @@ import {
   FileText,
   Loader2,
   MapPin,
-  Play,
   Radio,
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { LectureVideoSection } from '../components/LectureVideoSection';
 import { formatDisplayError, isUnauthorizedError } from '../services/errors';
 import {
   downloadLectureAsset,
@@ -1510,24 +1510,12 @@ export function HomeScreen({
                         {formatShortDate(selectedLecture.start_timestamp)}
                       </p>
 
-                      <button
-                        type="button"
-                        className="lecture-page-btn pressable"
-                        onClick={() =>
-                          openLectureWindow(
-                            selectedLecture.course.hash,
-                            selectedLecture.hash,
-                            selectedLecture.title
-                          ).catch(() => {})
-                        }
-                      >
-                        {hasVideoRecording(selectedLecture) ? (
-                          <Play size={14} />
-                        ) : (
-                          <ExternalLink size={14} />
-                        )}
-                        <span>Open Lecture Page</span>
-                      </button>
+                      <LectureVideoSection
+                        lecture={selectedLecture}
+                        accessToken={session.access_token}
+                        hasRecording={hasVideoRecording(selectedLecture)}
+                        onSessionExpired={onSessionExpired}
+                      />
 
                       <div className="lecture-inspector-divider" />
 

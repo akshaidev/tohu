@@ -94,6 +94,33 @@ export interface LectureAsset {
   order?: number | null;
 }
 
+export interface LectureVideoRecording {
+  hash: string;
+  m3u8_url?: string | null;
+  override_recording_m3u8_url?: string | null;
+  override_recording_url?: string | null;
+  recording?: string | null;
+  youtube_video_id?: string | null;
+  thumbnail?: string | null;
+  video_recording_duration?: number | string | null;
+}
+
+export type ResolvedRecordingStream =
+  | {
+      type: 'hls' | 'video';
+      url: string;
+      hash: string;
+      durationMs: number | null;
+      thumbnail: string | null;
+    }
+  | {
+      type: 'youtube';
+      videoId: string;
+      hash: string;
+      durationMs: number | null;
+      thumbnail: string | null;
+    };
+
 export interface LectureItem {
   hash: string;
   course: CourseRef;
@@ -104,6 +131,83 @@ export interface LectureItem {
   attendance_waived: boolean;
   total_recording_duration?: number | string | null;
   lecture_assets: LectureAsset[];
+}
+
+const recordingsCache = new Map<string, Promise<Record<string, LectureVideoRecording[]>>>();
+
+export function fetchCourseLectureRecordings(
+  accessToken: string,
+  courseHash: string,
+  force = false
+): Promise<Record<string, LectureVideoRecording[]>> {
+  const key = `${accessToken.slice(-16)}:${courseHash}`;
+  if (!force) {
+    const cached = recordingsCache.get(key);
+    if (cached) return cached;
+  }
+
+  const request = invoke<Record<string, LectureVideoRecording[]>>(
+    'fetch_course_lecture_recordings',
+    {
+      accessToken,
+      courseHash,
+    }
+  ).catch((err) => {
+    recordingsCache.delete(key);
+    throw err;
+  });
+
+  recordingsCache.set(key, request);
+  return request;
+}
+
+function parseDurationMs(value?: number | string | null): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num;
+}
+
+export function resolveRecordingStream(
+  recordings?: LectureVideoRecording[] | null,
+  fallbackDuration?: number | string | null
+): ResolvedRecordingStream | null {
+  if (!Array.isArray(recordings) || recordings.length === 0) return null;
+
+  for (const rec of recordings) {
+    const rawUrl =
+      rec.override_recording_m3u8_url ||
+      rec.m3u8_url ||
+      rec.override_recording_url ||
+      rec.recording ||
+      '';
+    const trimmed = rawUrl.trim();
+    const durationMs =
+      parseDurationMs(rec.video_recording_duration) ?? parseDurationMs(fallbackDuration);
+
+    if (trimmed) {
+      const isHls = /\.m3u8(\?|$)/i.test(trimmed);
+      return {
+        type: isHls ? 'hls' : 'video',
+        url: trimmed,
+        hash: rec.hash,
+        durationMs,
+        thumbnail: rec.thumbnail ?? null,
+      };
+    }
+
+    if (rec.youtube_video_id) {
+      return {
+        type: 'youtube',
+        videoId: rec.youtube_video_id,
+        hash: rec.hash,
+        durationMs,
+        thumbnail: rec.thumbnail ?? null,
+      };
+    }
+  }
+
+  return null;
 }
 
 export interface AssignmentQuestion {

@@ -294,6 +294,46 @@ export function CampusScreen({
     [customEvents, selectedDateKey]
   );
 
+  const monthSummary = useMemo(() => {
+    let holidays = 0;
+    let events = 0;
+    for (const cell of calendarCells) {
+      if (!cell.inMonth) continue;
+      const entries = holidayMap.get(cell.key) ?? [];
+      if (entries.some((e) => e.isHoliday)) holidays += 1;
+      if (
+        entries.some((e) => !e.isHoliday) ||
+        customEvents.some((ev) => isDateInEvent(cell.key, ev))
+      ) {
+        events += 1;
+      }
+    }
+    return { holidays, events };
+  }, [calendarCells, holidayMap, customEvents]);
+
+  function handleCalGlassMove(e: React.MouseEvent<HTMLElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    e.currentTarget.style.setProperty('--mx', `${x.toFixed(1)}%`);
+    e.currentTarget.style.setProperty('--my', `${y.toFixed(1)}%`);
+    e.currentTarget.style.setProperty('--spot-opacity', '1');
+  }
+
+  function handleCalGlassLeave(e: React.MouseEvent<HTMLElement>) {
+    e.currentTarget.style.setProperty('--spot-opacity', '0');
+  }
+
+  function openAddModalForDate(dateKey: string) {
+    setSelectedDateKey(dateKey);
+    setDraftTitle('');
+    setDraftStart(dateKey);
+    setDraftEnd(dateKey);
+    setDraftCategory('Personal');
+    setDraftHasClasses(true);
+    setModalOpen(true);
+  }
+
   function stepMonth(delta: number) {
     const next = new Date(viewYear, viewMonth + delta, 1);
     setViewYear(next.getFullYear());
@@ -344,6 +384,7 @@ export function CampusScreen({
     year: 'numeric',
   });
 
+  const selectedIsOff = selectedHolidays.length > 0 || selectedIsWeekend;
   const selectedDayNum = selectedDateObj.getDate();
   const selectedWeekday = selectedDateObj
     .toLocaleDateString('en-IN', { weekday: 'long' })
@@ -412,85 +453,115 @@ export function CampusScreen({
                 exit={{ opacity: 0, y: -6 }}
                 transition={FLUID_SPRING}
               >
-                <header className="academics-header">
+                <header className="academics-header cal-page-header">
                   <span className="home-kicker">CALENDAR</span>
                   <h1 className="home-greeting">Holidays &amp; Personal Events</h1>
                   <p className="home-meta">
-                    View institutional holidays, weekends, and manage personal events.
+                    Click any day to inspect, or double-click to add a personal event.
                   </p>
                 </header>
 
                 <div className="cal-grid-layout">
-                  <div className="home-card cal-day-panel">
-                    <div className="cal-day-head">
-                      <span className="cal-day-big">{selectedDayNum}</span>
-                      <div className="cal-day-meta">
-                        <span className="cal-day-weekday">{selectedWeekday}</span>
-                        <span className="cal-day-monthyear">{selectedMonthYear}</span>
-                      </div>
-                    </div>
-
-                    <div className="cal-day-body">
-                      {selectedHolidays.map((entry, idx) => (
-                        <div key={`holiday-${idx}-${entry.title}`} className="cal-entry is-holiday">
-                          <div className="cal-entry-copy">
-                            <span className="cal-entry-tag">HOLIDAY</span>
-                            <span className="cal-entry-title">{entry.title}</span>
-                          </div>
-                        </div>
-                      ))}
-
-                      {selectedHolidays.length === 0 && selectedIsWeekend && (
-                        <div className="cal-entry is-holiday">
-                          <div className="cal-entry-copy">
-                            <span className="cal-entry-tag">WEEKEND</span>
-                            <span className="cal-entry-title">Regular classes suspended</span>
-                          </div>
-                        </div>
-                      )}
-
-                      {selectedManifestEvents.map((entry, idx) => (
-                        <div key={`event-${idx}-${entry.title}`} className="cal-entry is-custom">
-                          <div className="cal-entry-copy">
-                            <span className="cal-entry-tag">EVENT</span>
-                            <span className="cal-entry-title">{entry.title}</span>
-                          </div>
-                        </div>
-                      ))}
-
-                      {selectedEvents.map((ev) => (
-                        <div key={ev.id} className="cal-entry is-custom">
-                          <div className="cal-entry-copy">
-                            <span className="cal-entry-tag">
-                              {ev.category.toUpperCase()}
-                              {!ev.hasClasses ? ' · NO CLASSES' : ''}
+                  <div
+                    className="cal-glass-card cal-day-panel"
+                    onMouseMove={handleCalGlassMove}
+                    onMouseLeave={handleCalGlassLeave}
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={selectedDateKey}
+                        className="cal-day-content"
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      >
+                        <div className="cal-day-head">
+                          <span className={`cal-day-big${selectedIsOff ? ' is-off' : ''}`}>
+                            {selectedDayNum}
+                          </span>
+                          <div className="cal-day-meta">
+                            <span
+                              className={`cal-day-weekday${selectedIsOff ? ' is-off' : ''}`}
+                            >
+                              {selectedWeekday}
                             </span>
-                            <span className="cal-entry-title">{ev.title}</span>
+                            <span className="cal-day-monthyear">{selectedMonthYear}</span>
                           </div>
-                          <button
-                            type="button"
-                            className="combine-remove-btn pressable"
-                            aria-label={`Delete ${ev.title}`}
-                            onClick={() => handleDeleteEvent(ev.id)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
                         </div>
-                      ))}
 
-                      {selectedHolidays.length === 0 &&
-                        !selectedIsWeekend &&
-                        selectedManifestEvents.length === 0 &&
-                        selectedEvents.length === 0 && (
-                          <div className="cal-day-empty">
-                            No holidays or events scheduled for this day.
-                          </div>
-                        )}
-                    </div>
+                        <div className="cal-day-body">
+                          {selectedHolidays.map((entry, idx) => (
+                            <div
+                              key={`holiday-${idx}-${entry.title}`}
+                              className="cal-entry is-holiday"
+                            >
+                              <div className="cal-entry-copy">
+                                <span className="cal-entry-tag">HOLIDAY</span>
+                                <span className="cal-entry-title">{entry.title}</span>
+                              </div>
+                            </div>
+                          ))}
+
+                          {selectedHolidays.length === 0 && selectedIsWeekend && (
+                            <div className="cal-entry is-holiday">
+                              <div className="cal-entry-copy">
+                                <span className="cal-entry-tag">WEEKEND</span>
+                                <span className="cal-entry-title">
+                                  Regular classes suspended
+                                </span>
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedManifestEvents.map((entry, idx) => (
+                            <div
+                              key={`event-${idx}-${entry.title}`}
+                              className="cal-entry is-custom"
+                            >
+                              <div className="cal-entry-copy">
+                                <span className="cal-entry-tag">EVENT</span>
+                                <span className="cal-entry-title">{entry.title}</span>
+                              </div>
+                            </div>
+                          ))}
+
+                          {selectedEvents.map((ev) => (
+                            <div key={ev.id} className="cal-entry is-custom">
+                              <div className="cal-entry-copy">
+                                <span className="cal-entry-tag">
+                                  {ev.category.toUpperCase()}
+                                  {!ev.hasClasses ? ' · NO CLASSES' : ''}
+                                </span>
+                                <span className="cal-entry-title">{ev.title}</span>
+                              </div>
+                              <button
+                                type="button"
+                                className="cal-delete-btn pressable"
+                                aria-label={`Delete ${ev.title}`}
+                                title="Delete event"
+                                onClick={() => handleDeleteEvent(ev.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          ))}
+
+                          {selectedHolidays.length === 0 &&
+                            !selectedIsWeekend &&
+                            selectedManifestEvents.length === 0 &&
+                            selectedEvents.length === 0 && (
+                              <div className="cal-day-empty">
+                                Nothing scheduled for this day.
+                              </div>
+                            )}
+                        </div>
+                      </motion.div>
+                    </AnimatePresence>
 
                     <button
                       type="button"
-                      className="btn-secondary pressable"
+                      className="cal-day-add-btn pressable"
                       onClick={openAddModal}
                     >
                       <Plus size={15} />
@@ -498,11 +569,21 @@ export function CampusScreen({
                     </button>
                   </div>
 
-                  <div className="home-card cal-month-panel">
+                  <div
+                    className="cal-glass-card cal-month-panel"
+                    onMouseMove={handleCalGlassMove}
+                    onMouseLeave={handleCalGlassLeave}
+                  >
                     <div className="cal-month-top">
                       <div className="cal-month-copy">
-                        <span className="cal-month-title">Holiday Calendar</span>
-                        <span className="cal-month-sub">{monthHeading.toUpperCase()}</span>
+                        <h2 className="cal-month-title">{monthHeading}</h2>
+                        <span className="cal-month-sub">
+                          {monthSummary.holidays}{' '}
+                          {monthSummary.holidays === 1 ? 'holiday' : 'holidays'}
+                          {' · '}
+                          {monthSummary.events}{' '}
+                          {monthSummary.events === 1 ? 'event day' : 'event days'}
+                        </span>
                       </div>
 
                       <div className="cal-month-controls">
@@ -540,12 +621,12 @@ export function CampusScreen({
                           onClick={openAddModal}
                         >
                           <Plus size={13} />
-                          <span>ADD EVENT</span>
+                          <span>Add Event</span>
                         </button>
                       </div>
                     </div>
 
-                    <div className="cal-weekdays">
+                    <div className="cal-weekdays" aria-hidden="true">
                       {WEEKDAY_HEADERS.map((d, idx) => (
                         <span
                           key={idx}
@@ -556,35 +637,59 @@ export function CampusScreen({
                       ))}
                     </div>
 
-                    <div className="cal-cells">
-                      {calendarCells.map((cell) => {
-                        const isSelected = cell.key === selectedDateKey;
-                        const isToday = cell.key === todayKey;
-                        const cellEntries = holidayMap.get(cell.key) ?? [];
-                        const isHoliday = cellEntries.some((entry) => entry.isHoliday);
-                        const hasEvent =
-                          cellEntries.some((entry) => !entry.isHoliday) ||
-                          customEvents.some((ev) => isDateInEvent(cell.key, ev));
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={`${viewYear}-${viewMonth}`}
+                        className="cal-cells"
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      >
+                        {calendarCells.map((cell) => {
+                          const isSelected = cell.key === selectedDateKey;
+                          const isToday = cell.key === todayKey;
+                          const cellEntries = holidayMap.get(cell.key) ?? [];
+                          const isHoliday = cellEntries.some((entry) => entry.isHoliday);
+                          const cellCustom = customEvents.filter((ev) =>
+                            isDateInEvent(cell.key, ev)
+                          );
+                          const hasEvent =
+                            cellEntries.some((entry) => !entry.isHoliday) ||
+                            cellCustom.length > 0;
+                          const tooltipTitles = [
+                            ...cellEntries.map((entry) => entry.title),
+                            ...cellCustom.map((ev) => ev.title),
+                          ];
 
-                        return (
-                          <button
-                            key={cell.key}
-                            type="button"
-                            className={`cal-cell${!cell.inMonth ? ' is-outside' : ''}${cell.isWeekend ? ' is-weekend' : ''}${isHoliday ? ' is-holiday' : ''}${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
-                            onClick={() => {
-                              setSelectedDateKey(cell.key);
-                              if (!cell.inMonth) {
-                                setViewYear(cell.date.getFullYear());
-                                setViewMonth(cell.date.getMonth());
-                              }
-                            }}
-                          >
-                            <span>{cell.date.getDate()}</span>
-                            {hasEvent && <span className="cal-cell-dot" />}
-                          </button>
-                        );
-                      })}
-                    </div>
+                          return (
+                            <button
+                              key={cell.key}
+                              type="button"
+                              title={tooltipTitles.length > 0 ? tooltipTitles.join(' · ') : undefined}
+                              aria-pressed={isSelected}
+                              className={`cal-cell pressable${!cell.inMonth ? ' is-outside' : ''}${cell.isWeekend ? ' is-weekend' : ''}${isHoliday ? ' is-holiday' : ''}${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
+                              onClick={() => {
+                                setSelectedDateKey(cell.key);
+                                if (!cell.inMonth) {
+                                  setViewYear(cell.date.getFullYear());
+                                  setViewMonth(cell.date.getMonth());
+                                }
+                              }}
+                              onDoubleClick={() => openAddModalForDate(cell.key)}
+                            >
+                              <span>{cell.date.getDate()}</span>
+                              {(isHoliday || hasEvent) && (
+                                <span className="cal-cell-dots" aria-hidden="true">
+                                  {isHoliday && <span className="cal-dot is-holiday" />}
+                                  {hasEvent && <span className="cal-dot is-event" />}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </motion.div>
+                    </AnimatePresence>
 
                     <div className="cal-legend">
                       <span className="cal-legend-item is-today">Today / Selected</span>
@@ -903,7 +1008,7 @@ export function CampusScreen({
                     <input
                       id="evt-start"
                       type="date"
-                      className="text-input"
+                      className="text-input cal-date-input"
                       value={draftStart}
                       onChange={(e) => setDraftStart(e.target.value)}
                       required
@@ -916,7 +1021,7 @@ export function CampusScreen({
                     <input
                       id="evt-end"
                       type="date"
-                      className="text-input"
+                      className="text-input cal-date-input"
                       min={draftStart}
                       value={draftEnd}
                       onChange={(e) => setDraftEnd(e.target.value)}
@@ -927,12 +1032,13 @@ export function CampusScreen({
 
                 <div className="field-group">
                   <span className="field-label">Category</span>
-                  <div className="detail-pills">
+                  <div className="cal-cat-pills">
                     {EVENT_CATEGORIES.map((cat) => (
                       <button
                         key={cat}
                         type="button"
-                        className={`detail-pill${draftCategory === cat ? ' is-active' : ''}`}
+                        aria-pressed={draftCategory === cat}
+                        className={`cal-cat-pill pressable${draftCategory === cat ? ' is-active' : ''}`}
                         onClick={() => setDraftCategory(cat)}
                       >
                         {cat}

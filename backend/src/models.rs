@@ -108,6 +108,25 @@ pub struct LectureAsset {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LectureVideoRecording {
+    pub hash: String,
+    #[serde(default)]
+    pub m3u8_url: Option<String>,
+    #[serde(default)]
+    pub override_recording_m3u8_url: Option<String>,
+    #[serde(default)]
+    pub override_recording_url: Option<String>,
+    #[serde(default)]
+    pub recording: Option<String>,
+    #[serde(default)]
+    pub youtube_video_id: Option<String>,
+    #[serde(default)]
+    pub thumbnail: Option<String>,
+    #[serde(default)]
+    pub video_recording_duration: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LectureItem {
     pub hash: String,
     pub course: CourseRef,

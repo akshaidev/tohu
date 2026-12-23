@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -7,7 +8,8 @@ use url::Url;
 
 use crate::models::{
     AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
-    LeaderboardPage, LectureItem, LectureSlotItem, SheetTimetablePayload, SubjectAttendanceStat,
+    LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording, SheetTimetablePayload,
+    SubjectAttendanceStat,
 };
 use crate::newton_client::{parse_newton_cookies, NewtonClient};
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
@@ -199,6 +201,17 @@ pub async fn fetch_all_lectures(
     batch_hash: String,
 ) -> Result<Vec<LectureItem>, String> {
     client.fetch_all_lectures(&access_token, &batch_hash).await
+}
+
+#[tauri::command]
+pub async fn fetch_course_lecture_recordings(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+) -> Result<HashMap<String, Vec<LectureVideoRecording>>, String> {
+    client
+        .fetch_course_lecture_recordings(&access_token, &course_hash)
+        .await
 }
 
 #[tauri::command]

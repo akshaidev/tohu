@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,8 +19,8 @@ use crate::config::{
 use crate::models::{
     AcademicMetric, AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics,
     ContestItem, DegreeBatch, LeaderboardEntry, LeaderboardPage, LectureItem, LectureSlotItem,
-    NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse, SheetTimetablePayload,
-    SubjectAttendanceStat, SubjectStub,
+    LectureVideoRecording, NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse,
+    SheetTimetablePayload, SubjectAttendanceStat, SubjectStub,
 };
 
 pub struct NewtonClient {
@@ -637,6 +638,78 @@ impl NewtonClient {
 
         all.sort_by(|a, b| b.start_timestamp.cmp(&a.start_timestamp));
         Ok(all)
+    }
+
+    pub async fn fetch_course_lecture_recordings(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+    ) -> Result<HashMap<String, Vec<LectureVideoRecording>>, String> {
+        let mut map: HashMap<String, Vec<LectureVideoRecording>> = HashMap::new();
+        let limit = 500usize;
+        let mut offset = 0usize;
+
+        loop {
+            let headers = Self::bearer_headers(access_token)?;
+            let url = format!(
+                "{}/api/v1/course/h/{}/lecture/all/?past=true&limit={}&offset={}",
+                NEWTON_BASE_URL, course_hash, limit, offset
+            );
+            let response = self
+                .http
+                .get(url)
+                .headers(headers)
+                .send()
+                .await
+                .map_err(|_| "Network error".to_string())?;
+
+            if response.status().as_u16() == 401 {
+                return Err("UNAUTHORIZED".to_string());
+            }
+            if !response.status().is_success() {
+                return Err(format!(
+                    "Lecture recordings fetch failed (HTTP {})",
+                    response.status().as_u16()
+                ));
+            }
+
+            let data: serde_json::Value = response
+                .json()
+                .await
+                .map_err(|_| "Invalid lecture recordings payload".to_string())?;
+
+            let count = data.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let results = data
+                .get("results")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+
+            if results.is_empty() {
+                break;
+            }
+
+            for item in &results {
+                let Some(hash) = item.get("hash").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let Some(raw_recs) = item.get("video_session_recordings") else {
+                    continue;
+                };
+                let recs: Vec<LectureVideoRecording> =
+                    serde_json::from_value(raw_recs.clone()).unwrap_or_default();
+                if !recs.is_empty() {
+                    map.insert(hash.to_string(), recs);
+                }
+            }
+
+            offset += results.len();
+            if offset >= count || offset >= 5000 {
+                break;
+            }
+        }
+
+        Ok(map)
     }
 
     pub async fn fetch_assignments(
