@@ -291,6 +291,47 @@ export interface AssessmentItem {
   } | null;
 }
 
+export interface AssessmentQuestionChoice {
+  value: string;
+  index: number;
+  text?: string | null;
+  image?: string | null;
+}
+
+export interface AssessmentDetailQuestion {
+  hash: string;
+  question_hash?: string | null;
+  question_type: number;
+  question_text: string;
+  question_thumbnail?: string | null;
+  choices: AssessmentQuestionChoice[];
+  marked_choice?: number | null;
+  input_answer?: string | null;
+  input_puzzle_answer?: string | null;
+  marked_for_review: boolean;
+  total_marks?: number | null;
+  earnable_points?: number | null;
+  correct_choice?: number | null;
+  correct_choice_explanation?: string | null;
+  correct_answer?: string | null;
+}
+
+export interface AssessmentDetailResponse {
+  hash: string;
+  course_hash: string;
+  course_name: string;
+  title: string;
+  sub_title?: string | null;
+  completed: boolean;
+  is_proctored_exam: boolean;
+  requires_exam_code: boolean;
+  total_questions: number;
+  max_marks?: number | null;
+  remaining_duration?: number | string | null;
+  end_timestamp?: number | string | null;
+  questions: AssessmentDetailQuestion[];
+}
+
 export interface ContestItem {
   hash: string;
   course_hash: string;
@@ -350,6 +391,64 @@ export function fetchAssessments(
   batchHash: string
 ): Promise<AssessmentItem[]> {
   return invoke<AssessmentItem[]>('fetch_assessments', { accessToken, batchHash });
+}
+
+export function fetchAssessmentDetails(
+  accessToken: string,
+  courseHash: string,
+  assessmentHash: string
+): Promise<AssessmentDetailResponse> {
+  return invoke<AssessmentDetailResponse>('fetch_assessment_details', {
+    accessToken,
+    courseHash,
+    assessmentHash,
+  });
+}
+
+export function saveAssessmentAnswer(
+  accessToken: string,
+  courseHash: string,
+  assessmentHash: string,
+  questionHash: string,
+  value: string,
+  clientMarkedAt: number
+): Promise<void> {
+  return invoke<void>('save_assessment_answer', {
+    accessToken,
+    courseHash,
+    assessmentHash,
+    questionHash,
+    value,
+    clientMarkedAt,
+  });
+}
+
+export function toggleAssessmentReview(
+  accessToken: string,
+  courseHash: string,
+  assessmentHash: string,
+  questionHash: string,
+  markedForReview: boolean
+): Promise<void> {
+  return invoke<void>('toggle_assessment_review', {
+    accessToken,
+    courseHash,
+    assessmentHash,
+    questionHash,
+    markedForReview,
+  });
+}
+
+export function submitAssessment(
+  accessToken: string,
+  courseHash: string,
+  assessmentHash: string
+): Promise<AssessmentDetailResponse> {
+  return invoke<AssessmentDetailResponse>('submit_assessment', {
+    accessToken,
+    courseHash,
+    assessmentHash,
+  });
 }
 
 export function fetchContests(

@@ -15,6 +15,7 @@ import {
   AssignmentQuestionsOverlay,
   type SelectedAssignmentTarget,
 } from '../components/AssignmentQuestionsOverlay';
+import { QuizOverlay, type SelectedQuizTarget } from '../components/QuizOverlay';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LectureVideoSection } from '../components/LectureVideoSection';
 import { formatDisplayError, isUnauthorizedError } from '../services/errors';
@@ -25,7 +26,6 @@ import {
   fetchAssignments,
   fetchContests,
   openExternalUrl,
-  openQuizWindow,
   revealFileInFinder,
   type AssessmentItem,
   type AssignmentItem,
@@ -301,6 +301,7 @@ export function AcademicsScreen({
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
   const [selectedAssignment, setSelectedAssignment] =
     useState<SelectedAssignmentTarget | null>(null);
+  const [selectedQuiz, setSelectedQuiz] = useState<SelectedQuizTarget | null>(null);
   const [selectedLecture, setSelectedLecture] = useState<LectureItem | null>(null);
   const [downloadingAssets, setDownloadingAssets] = useState<Record<string, boolean>>({});
   const [downloadedAssets, setDownloadedAssets] = useState<Record<string, string>>({});
@@ -348,6 +349,7 @@ export function AcademicsScreen({
     setSelectedItemId(items[0]?.id ?? null);
     setSelectedLecture(null);
     setSelectedAssignment(null);
+    setSelectedQuiz(null);
     setDownloadedAssets({});
     setAssetError(null);
     setFailedAsset(null);
@@ -1474,13 +1476,19 @@ export function AcademicsScreen({
                             type="button"
                             className="detail-table-row detail-row-btn detail-cols-assignments"
                             onClick={() =>
-                              openQuizWindow(q.course.hash, q.hash, q.title).catch(() => {})
+                              setSelectedQuiz({
+                                courseHash: q.course.hash,
+                                assessmentHash: q.hash,
+                                title: q.title,
+                                courseName: q.course.short_display_name || q.course.title,
+                                backLabel: 'Back to Quizzes',
+                              })
                             }
                           >
                             <div className="detail-cell-main">
                               <span className="detail-row-title">
                                 {q.title}
-                                <ExternalLink size={12} className="detail-inline-icon" />
+                                <ChevronRight size={13} className="detail-inline-icon" />
                               </span>
                               {selectedItem.isCombined && (
                                 <span className="detail-row-sub">
@@ -1554,7 +1562,13 @@ export function AcademicsScreen({
                           onClick={() => {
                             if (!c.course_hash) return;
                             if (c.kind === 'quiz') {
-                              openQuizWindow(c.course_hash, c.hash, c.title).catch(() => {});
+                              setSelectedQuiz({
+                                courseHash: c.course_hash,
+                                assessmentHash: c.hash,
+                                title: c.title,
+                                courseName: c.course_name,
+                                backLabel: 'Back to Contests',
+                              });
                             } else {
                               setSelectedAssignment({
                                 courseHash: c.course_hash,
@@ -1569,11 +1583,7 @@ export function AcademicsScreen({
                           <div className="detail-cell-main">
                             <span className="detail-row-title">
                               {c.title}
-                              {c.kind === 'quiz' ? (
-                                <ExternalLink size={12} className="detail-inline-icon" />
-                              ) : (
-                                <ChevronRight size={13} className="detail-inline-icon" />
-                              )}
+                              <ChevronRight size={13} className="detail-inline-icon" />
                             </span>
                             <span className="detail-row-sub">
                               {selectedItem.isCombined ? `${c.course_name} · ` : ''}
@@ -1854,6 +1864,46 @@ export function AcademicsScreen({
             session={session}
             target={selectedAssignment}
             onClose={() => setSelectedAssignment(null)}
+            onSessionExpired={onSessionExpired}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {selectedQuiz && (
+          <QuizOverlay
+            session={session}
+            target={selectedQuiz}
+            onClose={() => setSelectedQuiz(null)}
+            onSubmitted={(result) => {
+              setAssessments((prev) =>
+                prev
+                  ? prev.map((item) =>
+                      item.hash === result.hash
+                        ? {
+                            ...item,
+                            course_user_assessment_mapping: {
+                              ...item.course_user_assessment_mapping,
+                              completed: true,
+                              total_question_count:
+                                item.course_user_assessment_mapping?.total_question_count ??
+                                result.total_questions,
+                            },
+                          }
+                        : item
+                    )
+                  : prev
+              );
+              setContests((prev) =>
+                prev
+                  ? prev.map((item) =>
+                      item.kind === 'quiz' && item.hash === result.hash
+                        ? { ...item, attempted: true }
+                        : item
+                    )
+                  : prev
+              );
+            }}
             onSessionExpired={onSessionExpired}
           />
         )}

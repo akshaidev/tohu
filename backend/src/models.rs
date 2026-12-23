@@ -232,6 +232,50 @@ pub struct AssessmentItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssessmentQuestionChoice {
+    pub value: String,
+    pub index: i64,
+    pub text: Option<String>,
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssessmentDetailQuestion {
+    pub hash: String,
+    pub question_hash: Option<String>,
+    pub question_type: i64,
+    pub question_text: String,
+    pub question_thumbnail: Option<String>,
+    pub choices: Vec<AssessmentQuestionChoice>,
+    pub marked_choice: Option<i64>,
+    pub input_answer: Option<String>,
+    pub input_puzzle_answer: Option<String>,
+    pub marked_for_review: bool,
+    pub total_marks: Option<f64>,
+    pub earnable_points: Option<f64>,
+    pub correct_choice: Option<i64>,
+    pub correct_choice_explanation: Option<String>,
+    pub correct_answer: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssessmentDetailResponse {
+    pub hash: String,
+    pub course_hash: String,
+    pub course_name: String,
+    pub title: String,
+    pub sub_title: Option<String>,
+    pub completed: bool,
+    pub is_proctored_exam: bool,
+    pub requires_exam_code: bool,
+    pub total_questions: u64,
+    pub max_marks: Option<f64>,
+    pub remaining_duration: Option<serde_json::Value>,
+    pub end_timestamp: Option<serde_json::Value>,
+    pub questions: Vec<AssessmentDetailQuestion>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContestItem {
     pub hash: String,
     pub course_hash: String,

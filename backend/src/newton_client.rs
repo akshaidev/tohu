@@ -17,11 +17,12 @@ use crate::config::{
     USER_AGENT, VOIDD_DISPATCHER_URL,
 };
 use crate::models::{
-    AcademicMetric, AssessmentItem, AssignmentDetailQuestion, AssignmentDetailResponse,
-    AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
-    LeaderboardEntry, LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording,
-    NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse, ResolvedPlayground,
-    SheetTimetablePayload, SubjectAttendanceStat, SubjectStub,
+    AcademicMetric, AssessmentDetailQuestion, AssessmentDetailResponse, AssessmentItem,
+    AssessmentQuestionChoice, AssignmentDetailQuestion, AssignmentDetailResponse, AssignmentItem,
+    AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch, LeaderboardEntry,
+    LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording, NewtonLoginResponse,
+    NewtonMeResponse, NewtonMessageResponse, ResolvedPlayground, SheetTimetablePayload,
+    SubjectAttendanceStat, SubjectStub,
 };
 
 pub struct NewtonClient {
@@ -1136,6 +1137,398 @@ impl NewtonClient {
         Ok(results)
     }
 
+    fn parse_assessment_choices(mcq: &serde_json::Value) -> Vec<AssessmentQuestionChoice> {
+        let slots = [
+            ("A", 1_i64, "choice_A_text", "choice_A_image"),
+            ("B", 2_i64, "choice_B_text", "choice_B_image"),
+            ("C", 3_i64, "choice_C_text", "choice_C_image"),
+            ("D", 4_i64, "choice_D_text", "choice_D_image"),
+            ("E", 5_i64, "choice_E_text", "choice_E_image"),
+        ];
+
+        let mut choices = Vec::new();
+        for (letter, index, text_key, img_key) in slots {
+            let text = mcq
+                .get(text_key)
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(ToOwned::to_owned);
+            let image = mcq
+                .get(img_key)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            if text.is_some() || image.is_some() {
+                choices.push(AssessmentQuestionChoice {
+                    value: letter.to_string(),
+                    index,
+                    text,
+                    image,
+                });
+            }
+        }
+        choices
+    }
+
+    fn parse_flexible_i64(value: Option<&serde_json::Value>) -> Option<i64> {
+        match value {
+            Some(serde_json::Value::Number(n)) => n.as_i64(),
+            Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().ok(),
+            _ => None,
+        }
+    }
+
+    pub async fn fetch_assessment_details(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+        assessment_hash: &str,
+    ) -> Result<AssessmentDetailResponse, String> {
+        if !Self::is_safe_segment(course_hash) || !Self::is_safe_segment(assessment_hash) {
+            return Err("Invalid quiz identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/course/h/{}/assessment/h/{}/questions/",
+            NEWTON_BASE_URL, course_hash, assessment_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid quiz payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Quiz fetch failed (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let mut questions = Vec::new();
+        if let Some(raw_questions) = data.get("questions").and_then(|v| v.as_array()) {
+            for item in raw_questions {
+                let Some(q_hash) = item.get("hash").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let mcq = item
+                    .get("multiple_choice_question")
+                    .unwrap_or(&serde_json::Value::Null);
+
+                let question_type = mcq
+                    .get("question_type")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(1);
+                let question_text = mcq
+                    .get("question_text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let question_thumbnail = mcq
+                    .get("question_thumbnail")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let choices = Self::parse_assessment_choices(mcq);
+
+                let marked_choice = Self::parse_flexible_i64(item.get("marked_choice"));
+                let correct_choice = Self::parse_flexible_i64(mcq.get("correct_choice"));
+                let correct_choice_explanation = mcq
+                    .get("correct_choice_explanation")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let correct_answer = mcq
+                    .get("correct_answer")
+                    .or_else(|| mcq.get("puzzle_answer"))
+                    .and_then(|v| match v {
+                        serde_json::Value::String(s) => {
+                            let t = s.trim();
+                            if t.is_empty() { None } else { Some(t.to_string()) }
+                        }
+                        serde_json::Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    });
+
+                let earnable_points = match item.get("earnable_points") {
+                    Some(serde_json::Value::Object(obj)) => {
+                        Self::parse_flexible_f64(obj.get("earnable_points"))
+                    }
+                    Some(other) => Self::parse_flexible_f64(Some(other)),
+                    None => None,
+                };
+
+                questions.push(AssessmentDetailQuestion {
+                    hash: q_hash.to_string(),
+                    question_hash: mcq
+                        .get("hash")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    question_type,
+                    question_text,
+                    question_thumbnail,
+                    choices,
+                    marked_choice,
+                    input_answer: item
+                        .get("input_answer")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    input_puzzle_answer: item
+                        .get("input_puzzle_answer")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    marked_for_review: item
+                        .get("marked_for_review")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    total_marks: Self::parse_flexible_f64(item.get("total_marks")),
+                    earnable_points,
+                    correct_choice,
+                    correct_choice_explanation,
+                    correct_answer,
+                });
+            }
+        }
+
+        let course = data.get("course");
+        let resolved_course_hash = course
+            .and_then(|c| c.get("hash"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(course_hash)
+            .to_string();
+        let resolved_course_name = course
+            .and_then(|c| {
+                c.get("short_display_name")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| c.get("title").and_then(|v| v.as_str()))
+            })
+            .unwrap_or("")
+            .to_string();
+        let requires_exam_code = data
+            .get("exam_code")
+            .and_then(|v| v.as_str())
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+        let total_questions = data
+            .get("total_questions")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(questions.len() as u64);
+
+        Ok(AssessmentDetailResponse {
+            hash: data
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or(assessment_hash)
+                .to_string(),
+            course_hash: resolved_course_hash,
+            course_name: resolved_course_name,
+            title: data
+                .get("assessment_title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Quiz")
+                .to_string(),
+            sub_title: data
+                .get("assessment_sub_title")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            completed: data
+                .get("completed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            is_proctored_exam: data
+                .get("is_proctored_exam")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            requires_exam_code,
+            total_questions,
+            max_marks: Self::parse_flexible_f64(data.get("max_marks")),
+            remaining_duration: data
+                .get("remaining_duration")
+                .cloned()
+                .filter(|v| !v.is_null()),
+            end_timestamp: data.get("end_timestamp").cloned().filter(|v| !v.is_null()),
+            questions,
+        })
+    }
+
+    pub async fn save_assessment_answer(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+        assessment_hash: &str,
+        question_hash: &str,
+        value: &str,
+        client_marked_at: i64,
+    ) -> Result<(), String> {
+        if !Self::is_safe_segment(course_hash)
+            || !Self::is_safe_segment(assessment_hash)
+            || !Self::is_safe_segment(question_hash)
+        {
+            return Err("Invalid quiz question identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/course/h/{}/assessment/h/{}/question/",
+            NEWTON_BASE_URL, course_hash, assessment_hash
+        );
+        let payload = json!({
+            "hash": question_hash,
+            "value": value,
+            "client_marked_at": client_marked_at
+        });
+
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        if !status.is_success() {
+            let data: serde_json::Value = response.json().await.unwrap_or_default();
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to save answer (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn marked_for_review_wire_value(marked_for_review: bool) -> &'static str {
+        if marked_for_review {
+            "1"
+        } else {
+            "0"
+        }
+    }
+
+    pub async fn toggle_assessment_review(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+        assessment_hash: &str,
+        question_hash: &str,
+        marked_for_review: bool,
+    ) -> Result<(), String> {
+        if !Self::is_safe_segment(course_hash)
+            || !Self::is_safe_segment(assessment_hash)
+            || !Self::is_safe_segment(question_hash)
+        {
+            return Err("Invalid quiz question identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/course/h/{}/assessment/h/{}/question/",
+            NEWTON_BASE_URL, course_hash, assessment_hash
+        );
+        let payload = json!({
+            "hash": question_hash,
+            "marked_for_review": Self::marked_for_review_wire_value(marked_for_review)
+        });
+
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        if !status.is_success() {
+            let data: serde_json::Value = response.json().await.unwrap_or_default();
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to update review flag (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        Ok(())
+    }
+
+    pub async fn submit_assessment(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+        assessment_hash: &str,
+    ) -> Result<AssessmentDetailResponse, String> {
+        if !Self::is_safe_segment(course_hash) || !Self::is_safe_segment(assessment_hash) {
+            return Err("Invalid quiz identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/course/h/{}/assessment/h/{}/questions/?auto_submit=false",
+            NEWTON_BASE_URL, course_hash, assessment_hash
+        );
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .json(&json!({}))
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let body_text = response.text().await.unwrap_or_default();
+        let data: serde_json::Value = serde_json::from_str(&body_text).unwrap_or_default();
+
+        if !status.is_success() {
+            let already_completed = data
+                .get("error_code")
+                .and_then(|v| v.as_str())
+                .map(|c| c == "E178")
+                .unwrap_or(false);
+            if !already_completed {
+                return Err(Self::extract_api_error(
+                    &data,
+                    format!("Quiz submission failed (HTTP {})", status.as_u16()),
+                ));
+            }
+        }
+
+        self.fetch_assessment_details(access_token, course_hash, assessment_hash)
+            .await
+    }
+
     pub async fn fetch_contests(
         &self,
         access_token: &str,
@@ -2099,5 +2492,35 @@ my.newtonschool.co\tFALSE\t/\tTRUE\t2500000000\taccess_token_ns_student_web\t%22
         assert!(!NewtonClient::is_safe_segment(""));
         assert!(!NewtonClient::is_safe_segment("../admin"));
         assert!(!NewtonClient::is_safe_segment("a/b"));
+    }
+
+    #[test]
+    fn parses_assessment_choices_skipping_empty_slots() {
+        use super::NewtonClient;
+        let mcq = serde_json::json!({
+            "choice_A_text": "apple",
+            "choice_A_image": null,
+            "choice_B_text": "",
+            "choice_B_image": "https://cdn.example.com/b.png",
+            "choice_C_text": "cherry",
+            "choice_D_text": "   ",
+            "choice_E_text": ""
+        });
+        let choices = NewtonClient::parse_assessment_choices(&mcq);
+        assert_eq!(choices.len(), 3);
+        assert_eq!(choices[0].value, "A");
+        assert_eq!(choices[0].index, 1);
+        assert_eq!(choices[1].value, "B");
+        assert_eq!(choices[1].index, 2);
+        assert_eq!(choices[1].image.as_deref(), Some("https://cdn.example.com/b.png"));
+        assert_eq!(choices[2].value, "C");
+        assert_eq!(choices[2].index, 3);
+    }
+
+    #[test]
+    fn encodes_marked_for_review_as_wire_strings() {
+        use super::NewtonClient;
+        assert_eq!(NewtonClient::marked_for_review_wire_value(true), "1");
+        assert_eq!(NewtonClient::marked_for_review_wire_value(false), "0");
     }
 }

@@ -19,6 +19,7 @@ import {
   AssignmentQuestionsOverlay,
   type SelectedAssignmentTarget,
 } from '../components/AssignmentQuestionsOverlay';
+import { QuizOverlay, type SelectedQuizTarget } from '../components/QuizOverlay';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LectureVideoSection } from '../components/LectureVideoSection';
 import { formatDisplayError, isUnauthorizedError } from '../services/errors';
@@ -35,7 +36,6 @@ import {
   openExternalUrl,
   openLectureWindow,
   openLiveLectureWindow,
-  openQuizWindow,
   revealFileInFinder,
   type AssessmentItem,
   type AssignmentItem,
@@ -372,6 +372,7 @@ export function HomeScreen({
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
   const [selectedAssignment, setSelectedAssignment] =
     useState<SelectedAssignmentTarget | null>(null);
+  const [selectedQuiz, setSelectedQuiz] = useState<SelectedQuizTarget | null>(null);
   const [openingQuestionKey, setOpeningQuestionKey] = useState<string | null>(null);
   const [playgroundError, setPlaygroundError] = useState<string | null>(null);
   const [failedPlayground, setFailedPlayground] = useState<{
@@ -592,6 +593,7 @@ export function HomeScreen({
     setLectureSubjectFilter('ALL');
     setSelectedLecture(null);
     setSelectedAssignment(null);
+    setSelectedQuiz(null);
     setOpeningQuestionKey(null);
     setPlaygroundError(null);
     setFailedPlayground(null);
@@ -2008,7 +2010,13 @@ export function HomeScreen({
                       onClick={() => {
                         if (!c.course_hash) return;
                         if (c.kind === 'quiz') {
-                          openQuizWindow(c.course_hash, c.hash, c.title).catch(() => {});
+                          setSelectedQuiz({
+                            courseHash: c.course_hash,
+                            assessmentHash: c.hash,
+                            title: c.title,
+                            courseName: c.course_name,
+                            backLabel: 'Back to Contests',
+                          });
                         } else {
                           setSelectedAssignment({
                             courseHash: c.course_hash,
@@ -2023,11 +2031,7 @@ export function HomeScreen({
                       <div className="detail-cell-main">
                         <span className="detail-row-title">
                           {c.title}
-                          {c.kind === 'quiz' ? (
-                            <ExternalLink size={12} className="detail-inline-icon" />
-                          ) : (
-                            <ChevronRight size={13} className="detail-inline-icon" />
-                          )}
+                          <ChevronRight size={13} className="detail-inline-icon" />
                         </span>
                         <span className="detail-row-sub">
                           {c.course_name} · {c.kind === 'quiz' ? 'Quiz Contest' : 'Coding Contest'}
@@ -2133,12 +2137,20 @@ export function HomeScreen({
                         key={q.hash}
                         type="button"
                         className="detail-table-row detail-row-btn detail-cols-assignments"
-                        onClick={() => openQuizWindow(q.course.hash, q.hash, q.title).catch(() => {})}
+                        onClick={() =>
+                          setSelectedQuiz({
+                            courseHash: q.course.hash,
+                            assessmentHash: q.hash,
+                            title: q.title,
+                            courseName: q.course.short_display_name || q.course.title,
+                            backLabel: 'Back to Quizzes',
+                          })
+                        }
                       >
                         <div className="detail-cell-main">
                           <span className="detail-row-title">
                             {q.title}
-                            <ExternalLink size={12} className="detail-inline-icon" />
+                            <ChevronRight size={13} className="detail-inline-icon" />
                           </span>
                           <span className="detail-row-sub">
                             {q.course.short_display_name || q.course.title}
@@ -2171,6 +2183,46 @@ export function HomeScreen({
             session={session}
             target={selectedAssignment}
             onClose={() => setSelectedAssignment(null)}
+            onSessionExpired={onSessionExpired}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {selectedQuiz && (
+          <QuizOverlay
+            session={session}
+            target={selectedQuiz}
+            onClose={() => setSelectedQuiz(null)}
+            onSubmitted={(result) => {
+              setAssessments((prev) =>
+                prev
+                  ? prev.map((item) =>
+                      item.hash === result.hash
+                        ? {
+                            ...item,
+                            course_user_assessment_mapping: {
+                              ...item.course_user_assessment_mapping,
+                              completed: true,
+                              total_question_count:
+                                item.course_user_assessment_mapping?.total_question_count ??
+                                result.total_questions,
+                            },
+                          }
+                        : item
+                    )
+                  : prev
+              );
+              setContests((prev) =>
+                prev
+                  ? prev.map((item) =>
+                      item.kind === 'quiz' && item.hash === result.hash
+                        ? { ...item, attempted: true }
+                        : item
+                    )
+                  : prev
+              );
+            }}
             onSessionExpired={onSessionExpired}
           />
         )}

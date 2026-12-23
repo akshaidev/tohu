@@ -7,9 +7,10 @@ use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
 use crate::models::{
-    AssessmentItem, AssignmentDetailResponse, AssignmentItem, AuthSession, BatchPerformanceMetrics,
-    ContestItem, DegreeBatch, LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording,
-    ResolvedPlayground, SheetTimetablePayload, SubjectAttendanceStat,
+    AssessmentDetailResponse, AssessmentItem, AssignmentDetailResponse, AssignmentItem,
+    AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch, LeaderboardPage, LectureItem,
+    LectureSlotItem, LectureVideoRecording, ResolvedPlayground, SheetTimetablePayload,
+    SubjectAttendanceStat,
 };
 use crate::newton_client::{parse_newton_cookies, NewtonClient};
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
@@ -266,6 +267,72 @@ pub async fn fetch_assessments(
     batch_hash: String,
 ) -> Result<Vec<AssessmentItem>, String> {
     client.fetch_assessments(&access_token, &batch_hash).await
+}
+
+#[tauri::command]
+pub async fn fetch_assessment_details(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+    assessment_hash: String,
+) -> Result<AssessmentDetailResponse, String> {
+    client
+        .fetch_assessment_details(&access_token, &course_hash, &assessment_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn save_assessment_answer(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+    assessment_hash: String,
+    question_hash: String,
+    value: String,
+    client_marked_at: i64,
+) -> Result<(), String> {
+    client
+        .save_assessment_answer(
+            &access_token,
+            &course_hash,
+            &assessment_hash,
+            &question_hash,
+            &value,
+            client_marked_at,
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn toggle_assessment_review(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+    assessment_hash: String,
+    question_hash: String,
+    marked_for_review: bool,
+) -> Result<(), String> {
+    client
+        .toggle_assessment_review(
+            &access_token,
+            &course_hash,
+            &assessment_hash,
+            &question_hash,
+            marked_for_review,
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn submit_assessment(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+    assessment_hash: String,
+) -> Result<AssessmentDetailResponse, String> {
+    client
+        .submit_assessment(&access_token, &course_hash, &assessment_hash)
+        .await
 }
 
 #[tauri::command]
