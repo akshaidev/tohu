@@ -214,6 +214,16 @@ export function openLectureWindow(
   });
 }
 
+export function openLiveLectureWindow(
+  lectureHash: string,
+  title: string
+): Promise<void> {
+  return invoke<void>('open_live_lecture_window', {
+    lectureHash,
+    title,
+  });
+}
+
 export function downloadLectureAsset(
   url: string,
   preferredName?: string | null

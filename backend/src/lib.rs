@@ -34,6 +34,7 @@ pub fn run() {
             commands::open_assignment_window,
             commands::open_quiz_window,
             commands::open_lecture_window,
+            commands::open_live_lecture_window,
             commands::download_lecture_asset,
             commands::open_external_url,
             commands::reveal_file_in_finder,

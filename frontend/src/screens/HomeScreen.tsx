@@ -27,6 +27,7 @@ import {
   openAssignmentWindow,
   openExternalUrl,
   openLectureWindow,
+  openLiveLectureWindow,
   openQuizWindow,
   revealFileInFinder,
   type AssessmentItem,
@@ -1072,8 +1073,7 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                                             className="tt-join-btn pressable"
                                             onMouseMove={handleTtCtaPointerMove}
                                             onClick={() =>
-                                              openLectureWindow(
-                                                slot.course_hash,
+                                              openLiveLectureWindow(
                                                 slot.lecture_hash!,
                                                 slot.course_name
                                               ).catch(() => {})

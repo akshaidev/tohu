@@ -1,6 +1,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_TYPE, ORIGIN,
@@ -23,6 +24,7 @@ use crate::models::{
 
 pub struct NewtonClient {
     http: Client,
+    tokens: Mutex<Option<(String, Option<String>)>>,
 }
 
 impl NewtonClient {
@@ -31,7 +33,29 @@ impl NewtonClient {
             .cookie_store(true)
             .build()
             .expect("failed to initialize http client");
-        Self { http }
+        Self {
+            http,
+            tokens: Mutex::new(None),
+        }
+    }
+
+    pub fn set_tokens(&self, access_token: &str, refresh_token: Option<&str>) {
+        if let Ok(mut guard) = self.tokens.lock() {
+            *guard = Some((
+                access_token.to_string(),
+                refresh_token.map(|s| s.to_string()),
+            ));
+        }
+    }
+
+    pub fn get_tokens(&self) -> Option<(String, Option<String>)> {
+        self.tokens.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub fn clear_tokens(&self) {
+        if let Ok(mut guard) = self.tokens.lock() {
+            *guard = None;
+        }
     }
 
     fn base_headers(&self) -> HeaderMap {
@@ -249,6 +273,8 @@ impl NewtonClient {
         let email = me.email.or(fallback_email);
         let phone = me.phone.or(fallback_phone);
 
+        self.set_tokens(&access_token, refresh_token.as_deref());
+
         Ok(AuthSession {
             access_token,
             refresh_token,
@@ -261,6 +287,10 @@ impl NewtonClient {
     }
 
     pub async fn fetch_degree_batches(&self, access_token: &str) -> Result<Vec<DegreeBatch>, String> {
+        if self.get_tokens().is_none() {
+            self.set_tokens(access_token, None);
+        }
+
         let mut headers = HeaderMap::new();
         headers.insert(UA_HEADER, HeaderValue::from_static(USER_AGENT));
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));

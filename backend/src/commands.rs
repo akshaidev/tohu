@@ -28,8 +28,19 @@ pub fn warm_recaptcha(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn clear_newton_session(app: AppHandle) {
+pub fn clear_newton_session(app: AppHandle, client: State<'_, NewtonClient>) {
+    client.clear_tokens();
     app.state::<SsoState>().mark_clear_needed();
+    for (label, window) in app.webview_windows() {
+        if label.starts_with("tohu-assignment-")
+            || label.starts_with("tohu-quiz-")
+            || label.starts_with("tohu-lecture-")
+            || label.starts_with("tohu-live-")
+            || label.starts_with("tohu-requests-")
+        {
+            let _ = window.close();
+        }
+    }
 }
 
 #[tauri::command]
@@ -217,94 +228,151 @@ pub async fn fetch_contests(
     client.fetch_contests(&access_token, &batch_hash).await
 }
 
-#[tauri::command]
-pub fn open_assignment_window(
-    app: AppHandle,
-    course_hash: String,
-    assignment_hash: String,
-    title: String,
+fn portal_auth_init_script(access_token: &str, refresh_token: Option<&str>) -> String {
+    let access_json = serde_json::to_string(access_token).unwrap_or_else(|_| "\"\"".to_string());
+    let refresh_json = match refresh_token {
+        Some(r) if !r.is_empty() => {
+            serde_json::to_string(r).unwrap_or_else(|_| "null".to_string())
+        }
+        _ => "null".to_string(),
+    };
+
+    format!(
+        r#"
+        (function() {{
+          try {{
+            const access = {access_json};
+            const refresh = {refresh_json};
+            const maxAge = 15552000;
+            if (access) {{
+              localStorage.setItem('access_token_ns_student_web', access);
+              document.cookie = 'access_token_ns_student_web=' + encodeURIComponent(access) + '; path=/; max-age=' + maxAge + '; Secure; SameSite=Lax';
+              document.cookie = 'access_token_ns_student_web=' + encodeURIComponent(access) + '; path=/; domain=.newtonschool.co; max-age=' + maxAge + '; Secure; SameSite=Lax';
+            }}
+            if (refresh) {{
+              localStorage.setItem('refresh_token_ns_student_web', refresh);
+              document.cookie = 'refresh_token_ns_student_web=' + encodeURIComponent(refresh) + '; path=/; max-age=' + maxAge + '; Secure; SameSite=Lax';
+              document.cookie = 'refresh_token_ns_student_web=' + encodeURIComponent(refresh) + '; path=/; domain=.newtonschool.co; max-age=' + maxAge + '; Secure; SameSite=Lax';
+            }}
+          }} catch (_) {{}}
+        }})();
+        "#,
+        access_json = access_json,
+        refresh_json = refresh_json
+    )
+}
+
+fn open_newton_portal_window(
+    app: &AppHandle,
+    client: &NewtonClient,
+    label: String,
+    target_url: &str,
+    title: &str,
 ) -> Result<(), String> {
-    let label = format!("tohu-assignment-{}", assignment_hash);
     if let Some(existing) = app.get_webview_window(&label) {
         let _ = existing.set_focus();
         return Ok(());
     }
 
-    let url = Url::parse(&format!(
-        "https://my.newtonschool.co/course/{}/assignment/{}",
-        course_hash, assignment_hash
-    ))
-    .map_err(|e| e.to_string())?;
-
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
-        .title(&title)
+    let url = Url::parse(target_url).map_err(|e| e.to_string())?;
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .title(title)
         .inner_size(1180.0, 780.0)
         .center()
-        .resizable(true)
+        .resizable(true);
+
+    if let Some((access, refresh)) = client.get_tokens() {
+        builder = builder.initialization_script(&portal_auth_init_script(
+            &access,
+            refresh.as_deref(),
+        ));
+    }
+
+    builder
         .build()
-        .map_err(|e| format!("Failed to open assignment window: {}", e))?;
+        .map_err(|e| format!("Failed to open window: {}", e))?;
 
     Ok(())
+}
+
+#[tauri::command]
+pub fn open_assignment_window(
+    app: AppHandle,
+    client: State<'_, NewtonClient>,
+    course_hash: String,
+    assignment_hash: String,
+    title: String,
+) -> Result<(), String> {
+    let url = format!(
+        "https://my.newtonschool.co/course/{}/assignment/{}",
+        course_hash, assignment_hash
+    );
+    open_newton_portal_window(
+        &app,
+        &client,
+        format!("tohu-assignment-{}", assignment_hash),
+        &url,
+        &title,
+    )
 }
 
 #[tauri::command]
 pub fn open_quiz_window(
     app: AppHandle,
+    client: State<'_, NewtonClient>,
     course_hash: String,
     assessment_hash: String,
     title: String,
 ) -> Result<(), String> {
-    let label = format!("tohu-quiz-{}", assessment_hash);
-    if let Some(existing) = app.get_webview_window(&label) {
-        let _ = existing.set_focus();
-        return Ok(());
-    }
-
-    let url = Url::parse(&format!(
+    let url = format!(
         "https://my.newtonschool.co/course/{}/assessment/{}",
         course_hash, assessment_hash
-    ))
-    .map_err(|e| e.to_string())?;
-
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
-        .title(&title)
-        .inner_size(1180.0, 780.0)
-        .center()
-        .resizable(true)
-        .build()
-        .map_err(|e| format!("Failed to open quiz window: {}", e))?;
-
-    Ok(())
+    );
+    open_newton_portal_window(
+        &app,
+        &client,
+        format!("tohu-quiz-{}", assessment_hash),
+        &url,
+        &title,
+    )
 }
 
 #[tauri::command]
 pub fn open_lecture_window(
     app: AppHandle,
+    client: State<'_, NewtonClient>,
     course_hash: String,
     lecture_hash: String,
     title: String,
 ) -> Result<(), String> {
-    let label = format!("tohu-lecture-{}", lecture_hash);
-    if let Some(existing) = app.get_webview_window(&label) {
-        let _ = existing.set_focus();
-        return Ok(());
-    }
-
-    let url = Url::parse(&format!(
+    let url = format!(
         "https://my.newtonschool.co/course/{}/lecture/{}",
         course_hash, lecture_hash
-    ))
-    .map_err(|e| e.to_string())?;
+    );
+    open_newton_portal_window(
+        &app,
+        &client,
+        format!("tohu-lecture-{}", lecture_hash),
+        &url,
+        &title,
+    )
+}
 
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
-        .title(&title)
-        .inner_size(1180.0, 780.0)
-        .center()
-        .resizable(true)
-        .build()
-        .map_err(|e| format!("Failed to open lecture window: {}", e))?;
-
-    Ok(())
+#[tauri::command]
+pub fn open_live_lecture_window(
+    app: AppHandle,
+    client: State<'_, NewtonClient>,
+    lecture_hash: String,
+    title: String,
+) -> Result<(), String> {
+    let url = format!("https://my.newtonschool.co/lecture/{}/live", lecture_hash);
+    open_newton_portal_window(
+        &app,
+        &client,
+        format!("tohu-live-{}", lecture_hash),
+        &url,
+        &title,
+    )
 }
 
 #[tauri::command]
@@ -419,29 +487,20 @@ pub async fn fetch_newton_leaderboard(
 #[tauri::command]
 pub fn open_support_requests_window(
     app: AppHandle,
+    client: State<'_, NewtonClient>,
     batch_hash: String,
 ) -> Result<(), String> {
-    let label = format!("tohu-requests-{}", batch_hash);
-    if let Some(existing) = app.get_webview_window(&label) {
-        let _ = existing.set_focus();
-        return Ok(());
-    }
-
-    let url = Url::parse(&format!(
+    let url = format!(
         "https://my.newtonschool.co/course/{}/details?tab=my-requests",
         batch_hash
-    ))
-    .map_err(|e| e.to_string())?;
-
-    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
-        .title("Support & Requests")
-        .inner_size(1180.0, 780.0)
-        .center()
-        .resizable(true)
-        .build()
-        .map_err(|e| format!("Failed to open support window: {}", e))?;
-
-    Ok(())
+    );
+    open_newton_portal_window(
+        &app,
+        &client,
+        format!("tohu-requests-{}", batch_hash),
+        &url,
+        "Support & Requests",
+    )
 }
 
 #[tauri::command]
