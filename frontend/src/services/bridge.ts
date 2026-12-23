@@ -230,6 +230,51 @@ export interface AssignmentItem {
   end_timestamp?: string | number | null;
 }
 
+export interface AssignmentDetailQuestion {
+  hash: string;
+  question_title: string;
+  question_text?: string | null;
+  difficulty_type?: number | null;
+  question_type?: number | null;
+  question_type_text?: string | null;
+  earnable_points?: number | null;
+  earned_points?: number | null;
+  max_marks?: number | null;
+  earned_marks?: number | null;
+  number_of_test_cases?: number | null;
+  max_test_case_passed?: number | null;
+  input?: string | null;
+  output?: string | null;
+  constraints?: string | null;
+  example?: string | null;
+  topics: string[];
+  started: boolean;
+  completed: boolean;
+  all_test_case_passed: boolean;
+  hide_playground: boolean;
+}
+
+export interface AssignmentDetailResponse {
+  hash: string;
+  course_hash: string;
+  course_name: string;
+  title: string;
+  syllabus?: string | null;
+  end_timestamp?: string | number | null;
+  completed: boolean;
+  total_questions: number;
+  completed_questions: number;
+  percentage_complete: number;
+  questions: AssignmentDetailQuestion[];
+}
+
+export interface ResolvedPlayground {
+  playground_hash: string;
+  playground_type: string;
+  url: string;
+  question_type?: number | null;
+}
+
 export interface AssessmentItem {
   hash: string;
   title: string;
@@ -270,6 +315,34 @@ export function fetchAssignments(
   batchHash: string
 ): Promise<AssignmentItem[]> {
   return invoke<AssignmentItem[]>('fetch_assignments', { accessToken, batchHash });
+}
+
+export function fetchAssignmentDetails(
+  accessToken: string,
+  courseHash: string,
+  assignmentHash: string
+): Promise<AssignmentDetailResponse> {
+  return invoke<AssignmentDetailResponse>('fetch_assignment_details', {
+    accessToken,
+    courseHash,
+    assignmentHash,
+  });
+}
+
+export function openAssignmentQuestionPlayground(
+  accessToken: string,
+  courseHash: string,
+  assignmentHash: string,
+  questionHash: string,
+  title: string
+): Promise<ResolvedPlayground> {
+  return invoke<ResolvedPlayground>('open_assignment_question_playground', {
+    accessToken,
+    courseHash,
+    assignmentHash,
+    questionHash,
+    title,
+  });
 }
 
 export function fetchAssessments(

@@ -15,6 +15,10 @@ import {
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
+import {
+  AssignmentQuestionsOverlay,
+  type SelectedAssignmentTarget,
+} from '../components/AssignmentQuestionsOverlay';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LectureVideoSection } from '../components/LectureVideoSection';
 import { formatDisplayError, isUnauthorizedError } from '../services/errors';
@@ -27,7 +31,7 @@ import {
   fetchContests,
   fetchLectureSlots,
   fetchSheetTimetable,
-  openAssignmentWindow,
+  openAssignmentQuestionPlayground,
   openExternalUrl,
   openLectureWindow,
   openLiveLectureWindow,
@@ -65,23 +69,67 @@ interface ArcGaugeProps {
   gradientId: string;
 }
 
-function formatShortDate(value?: string | number | null): string {
-  if (value === undefined || value === null || value === '') return '—';
-  let date: Date;
+function toTimestampMs(value?: string | number | null): number | null {
+  if (value === undefined || value === null || value === '') return null;
   if (typeof value === 'number') {
-    date = new Date(value > 1e12 ? value : value * 1000);
-  } else if (/^\d+$/.test(value)) {
-    const num = Number(value);
-    date = new Date(num > 1e12 ? num : num * 1000);
-  } else {
-    date = new Date(value);
+    return value > 1e12 ? value : value * 1000;
   }
+  if (/^\d+$/.test(value)) {
+    const num = Number(value);
+    return num > 1e12 ? num : num * 1000;
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function formatShortDate(value?: string | number | null): string {
+  const ms = toTimestampMs(value);
+  if (ms === null) return '—';
+  const date = new Date(ms);
   if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
+}
+
+function formatDateTime(value?: string | number | null): string | null {
+  const ms = toTimestampMs(value);
+  if (ms === null) return null;
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return null;
+  const datePart = date.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = date
+    .toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+    .toUpperCase();
+  return `${datePart} ${timePart}`;
+}
+
+function getQuestionDifficulty(difficultyType?: number | null): {
+  label: string;
+  tone: 'easy' | 'medium' | 'hard';
+} | null {
+  switch (difficultyType) {
+    case 1:
+    case 2:
+      return { label: 'easy', tone: 'easy' };
+    case 3:
+      return { label: 'medium', tone: 'medium' };
+    case 4:
+    case 5:
+      return { label: 'hard', tone: 'hard' };
+    default:
+      return null;
+  }
 }
 
 function ArcGauge({ percent, compact = false, loading = false, gradientId }: ArcGaugeProps) {
@@ -322,6 +370,16 @@ export function HomeScreen({
   const [assetError, setAssetError] = useState<string | null>(null);
   const [failedAsset, setFailedAsset] = useState<LectureAsset | null>(null);
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
+  const [selectedAssignment, setSelectedAssignment] =
+    useState<SelectedAssignmentTarget | null>(null);
+  const [openingQuestionKey, setOpeningQuestionKey] = useState<string | null>(null);
+  const [playgroundError, setPlaygroundError] = useState<string | null>(null);
+  const [failedPlayground, setFailedPlayground] = useState<{
+    courseHash: string;
+    assignmentHash: string;
+    questionHash: string;
+    title: string;
+  } | null>(null);
   const [contestFilter, setContestFilter] = useState<AttemptFilter>('all');
   const [quizFilter, setQuizFilter] = useState<AttemptFilter>('all');
 
@@ -533,6 +591,10 @@ export function HomeScreen({
     setContests(null);
     setLectureSubjectFilter('ALL');
     setSelectedLecture(null);
+    setSelectedAssignment(null);
+    setOpeningQuestionKey(null);
+    setPlaygroundError(null);
+    setFailedPlayground(null);
     setDownloadedAssets({});
     setAssetError(null);
     setFailedAsset(null);
@@ -731,28 +793,35 @@ export function HomeScreen({
 
   const filteredAssignments = useMemo(() => {
     if (!assignments) return [];
-    const rows = assignments.map((a) => {
-      const questions = a.assignment_questions ?? [];
-      const solvedCount = questions.filter((q) => q.attempt_status === 3).length;
-      const totalCount = questions.length;
-      const earned = questions.reduce((sum, q) => sum + (q.earned_points ?? 0), 0);
-      const total = questions.reduce((sum, q) => sum + (q.earnable_points ?? 0), 0);
-      const completed = totalCount > 0 && solvedCount === totalCount;
-      const deadline = a.end_timestamp ?? questions[0]?.deadline ?? null;
+    const rows = assignments
+      .map((a) => {
+        const questions = a.assignment_questions ?? [];
+        const solvedCount = questions.filter((q) => q.attempt_status === 3).length;
+        const totalCount = questions.length;
+        const completed = totalCount > 0 && solvedCount === totalCount;
+        const published = a.start_timestamp ?? null;
+        const deadline = a.end_timestamp ?? questions[0]?.deadline ?? null;
+        const publishedMs = toTimestampMs(published) ?? toTimestampMs(deadline) ?? 0;
 
-      return {
-        hash: a.hash,
-        courseHash: a.course.hash,
-        title: a.title,
-        subject: a.course.short_display_name || a.course.title,
-        deadline,
-        completed,
-        solvedCount,
-        totalCount,
-        earned,
-        total,
-      };
-    });
+        return {
+          hash: a.hash,
+          courseHash: a.course.hash,
+          title: a.title,
+          subject: a.course.short_display_name || a.course.title,
+          published,
+          publishedMs,
+          deadline,
+          completed,
+          solvedCount,
+          totalCount,
+          questions,
+        };
+      })
+      .sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        if (b.publishedMs !== a.publishedMs) return b.publishedMs - a.publishedMs;
+        return a.title.localeCompare(b.title);
+      });
 
     if (assignmentFilter === 'pending') return rows.filter((r) => !r.completed);
     if (assignmentFilter === 'submitted') return rows.filter((r) => r.completed);
@@ -1626,7 +1695,7 @@ export function HomeScreen({
                       : '-- / --'}
                   </span>
                   <span className="home-strip-desc">
-                    Click any question to open the Newton playground window.
+                    Click an assignment name for full details, or any question to open its playground.
                   </span>
                 </div>
                 <ArcGauge
@@ -1661,50 +1730,186 @@ export function HomeScreen({
                 />
               )}
 
-              <div className="detail-table">
-                <div className="detail-table-head detail-cols-assignments">
-                  <span>ASSIGNMENT</span>
-                  <span>DUE DATE</span>
-                  <span>STATUS</span>
-                  <span>SCORE</span>
-                </div>
+              {playgroundError && (
+                <ErrorBanner
+                  message={playgroundError}
+                  retrying={Boolean(openingQuestionKey)}
+                  onRetry={
+                    failedPlayground
+                      ? async () => {
+                          const target = failedPlayground;
+                          const qKey = `${target.assignmentHash}:${target.questionHash}`;
+                          setPlaygroundError(null);
+                          setFailedPlayground(null);
+                          setOpeningQuestionKey(qKey);
+                          try {
+                            await openAssignmentQuestionPlayground(
+                              session.access_token,
+                              target.courseHash,
+                              target.assignmentHash,
+                              target.questionHash,
+                              target.title
+                            );
+                          } catch (err) {
+                            if (isUnauthorizedError(err)) {
+                              onSessionExpired();
+                              return;
+                            }
+                            setPlaygroundError(formatDisplayError(err));
+                            setFailedPlayground(target);
+                          } finally {
+                            setOpeningQuestionKey((curr) =>
+                              curr === qKey ? null : curr
+                            );
+                          }
+                        }
+                      : undefined
+                  }
+                />
+              )}
+
+              <div className="assign-groups">
                 {detailLoading && !assignments ? (
-                  <div className="detail-empty">Loading assignments...</div>
+                  <div className="detail-table">
+                    <div className="detail-empty">Loading assignments...</div>
+                  </div>
                 ) : filteredAssignments.length === 0 ? (
-                  <div className="detail-empty">No assignments found.</div>
+                  <div className="detail-table">
+                    <div className="detail-empty">No assignments found.</div>
+                  </div>
                 ) : (
-                  filteredAssignments.map((row) => (
-                    <button
-                      key={row.hash}
-                      type="button"
-                      className="detail-table-row detail-row-btn detail-cols-assignments"
-                      onClick={() =>
-                        openAssignmentWindow(
-                          row.courseHash,
-                          row.hash,
-                          row.title
-                        ).catch(() => {})
-                      }
-                    >
-                      <div className="detail-cell-main">
-                        <span className="detail-row-title">
-                          {row.title}
-                          <ExternalLink size={12} className="detail-inline-icon" />
-                        </span>
-                        <span className="detail-row-sub">
-                          {row.subject}
-                          {row.totalCount > 0 ? ` · ${row.solvedCount}/${row.totalCount} solved` : ''}
-                        </span>
-                      </div>
-                      <span className="detail-cell-muted">{formatShortDate(row.deadline)}</span>
-                      <span className={`detail-status${row.completed ? ' is-good' : ' is-pending'}`}>
-                        {row.completed ? 'COMPLETED' : 'PENDING'}
-                      </span>
-                      <span className="detail-cell-muted">
-                        {row.total > 0 ? `${row.earned} / ${row.total}` : '—'}
-                      </span>
-                    </button>
-                  ))
+                  filteredAssignments.map((row) => {
+                    const releaseLabel =
+                      row.published !== null ? formatShortDate(row.published) : null;
+                    const deadlineLabel = formatDateTime(row.deadline);
+
+                    return (
+                      <section key={row.hash} className="assign-group">
+                        <button
+                          type="button"
+                          className="assign-group-head"
+                          onClick={() =>
+                            setSelectedAssignment({
+                              courseHash: row.courseHash,
+                              assignmentHash: row.hash,
+                              title: row.title,
+                              courseName: row.subject,
+                              backLabel: 'Back to Assignments',
+                            })
+                          }
+                        >
+                          <div className="assign-group-copy">
+                            <span className="assign-group-subject">{row.subject}</span>
+                            <span className="assign-group-title">
+                              <span>{row.title}</span>
+                              <ChevronRight size={14} className="assign-group-chevron" />
+                            </span>
+                            {(releaseLabel || deadlineLabel) && (
+                              <span className="assign-group-dates">
+                                {releaseLabel && <span>Release - {releaseLabel}</span>}
+                                {releaseLabel && deadlineLabel && (
+                                  <span className="assign-date-dot" aria-hidden="true">
+                                    •
+                                  </span>
+                                )}
+                                {deadlineLabel && <span>Deadline - {deadlineLabel}</span>}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="assign-group-meta">
+                            {row.totalCount > 0 && (
+                              <span className="assign-group-progress">
+                                {row.solvedCount} / {row.totalCount}
+                              </span>
+                            )}
+                            <span
+                              className={`detail-status${row.completed ? ' is-good' : ' is-pending'}`}
+                            >
+                              {row.completed ? 'COMPLETED' : 'PENDING'}
+                            </span>
+                          </div>
+                        </button>
+
+                        {row.questions.length > 0 && (
+                          <ul className="assign-q-list" aria-label={`Questions in ${row.title}`}>
+                            {row.questions.map((q) => {
+                              const isSolved = q.attempt_status === 3;
+                              const diff = getQuestionDifficulty(q.difficulty_type);
+                              const qKey = `${row.hash}:${q.hash}`;
+                              const isOpening = openingQuestionKey === qKey;
+
+                              return (
+                                <li key={q.hash} className="assign-q-row">
+                                  <button
+                                    type="button"
+                                    className="assign-q-btn"
+                                    disabled={isOpening}
+                                    onClick={async () => {
+                                      setPlaygroundError(null);
+                                      setFailedPlayground(null);
+                                      setOpeningQuestionKey(qKey);
+                                      try {
+                                        await openAssignmentQuestionPlayground(
+                                          session.access_token,
+                                          row.courseHash,
+                                          row.hash,
+                                          q.hash,
+                                          q.question_title
+                                        );
+                                      } catch (err) {
+                                        if (isUnauthorizedError(err)) {
+                                          onSessionExpired();
+                                          return;
+                                        }
+                                        setPlaygroundError(formatDisplayError(err));
+                                        setFailedPlayground({
+                                          courseHash: row.courseHash,
+                                          assignmentHash: row.hash,
+                                          questionHash: q.hash,
+                                          title: q.question_title,
+                                        });
+                                      } finally {
+                                        setOpeningQuestionKey((curr) =>
+                                          curr === qKey ? null : curr
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    <span
+                                      className={`assign-q-status${isSolved ? ' is-solved' : ''}`}
+                                      aria-label={isSolved ? 'Solved' : 'Pending'}
+                                    >
+                                      {isOpening ? (
+                                        <Loader2 size={12} className="spin" aria-hidden="true" />
+                                      ) : isSolved ? (
+                                        <Check size={10} strokeWidth={3} />
+                                      ) : (
+                                        <span className="assign-q-dash" aria-hidden="true" />
+                                      )}
+                                    </span>
+                                    <span className="assign-q-title">{q.question_title}</span>
+                                    <span className="assign-q-trailing">
+                                      {diff && (
+                                        <span className={`assign-q-diff is-${diff.tone}`}>
+                                          {diff.label}
+                                        </span>
+                                      )}
+                                      <ExternalLink
+                                        size={12}
+                                        className="assign-q-open-icon"
+                                        aria-hidden="true"
+                                      />
+                                    </span>
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </section>
+                    );
+                  })
                 )}
               </div>
             </motion.div>
@@ -1805,14 +2010,24 @@ export function HomeScreen({
                         if (c.kind === 'quiz') {
                           openQuizWindow(c.course_hash, c.hash, c.title).catch(() => {});
                         } else {
-                          openAssignmentWindow(c.course_hash, c.hash, c.title).catch(() => {});
+                          setSelectedAssignment({
+                            courseHash: c.course_hash,
+                            assignmentHash: c.hash,
+                            title: c.title,
+                            courseName: c.course_name,
+                            backLabel: 'Back to Contests',
+                          });
                         }
                       }}
                     >
                       <div className="detail-cell-main">
                         <span className="detail-row-title">
                           {c.title}
-                          <ExternalLink size={12} className="detail-inline-icon" />
+                          {c.kind === 'quiz' ? (
+                            <ExternalLink size={12} className="detail-inline-icon" />
+                          ) : (
+                            <ChevronRight size={13} className="detail-inline-icon" />
+                          )}
                         </span>
                         <span className="detail-row-sub">
                           {c.course_name} · {c.kind === 'quiz' ? 'Quiz Contest' : 'Coding Contest'}
@@ -1949,6 +2164,17 @@ export function HomeScreen({
           )}
         </AnimatePresence>
       </div>
+
+      <AnimatePresence>
+        {selectedAssignment && (
+          <AssignmentQuestionsOverlay
+            session={session}
+            target={selectedAssignment}
+            onClose={() => setSelectedAssignment(null)}
+            onSessionExpired={onSessionExpired}
+          />
+        )}
+      </AnimatePresence>
     </main>
   );
 }

@@ -30,6 +30,8 @@ pub fn run() {
             commands::fetch_all_lectures,
             commands::fetch_course_lecture_recordings,
             commands::fetch_assignments,
+            commands::fetch_assignment_details,
+            commands::open_assignment_question_playground,
             commands::fetch_assessments,
             commands::fetch_contests,
             commands::open_assignment_window,

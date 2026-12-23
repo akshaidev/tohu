@@ -17,9 +17,10 @@ use crate::config::{
     USER_AGENT, VOIDD_DISPATCHER_URL,
 };
 use crate::models::{
-    AcademicMetric, AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics,
-    ContestItem, DegreeBatch, LeaderboardEntry, LeaderboardPage, LectureItem, LectureSlotItem,
-    LectureVideoRecording, NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse,
+    AcademicMetric, AssessmentItem, AssignmentDetailQuestion, AssignmentDetailResponse,
+    AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
+    LeaderboardEntry, LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording,
+    NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse, ResolvedPlayground,
     SheetTimetablePayload, SubjectAttendanceStat, SubjectStub,
 };
 
@@ -748,6 +749,353 @@ impl NewtonClient {
             .unwrap_or_default();
 
         Ok(results)
+    }
+
+    fn is_safe_segment(raw: &str) -> bool {
+        !raw.is_empty()
+            && raw.len() <= 128
+            && raw
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    }
+
+    fn playground_slug_for_question_type(question_type: i64) -> Option<&'static str> {
+        match question_type {
+            1 => Some("markup"),
+            2 => Some("subjective"),
+            3 => Some("code"),
+            4 => Some("project"),
+            5 => Some("game"),
+            6 => Some("newtonbox"),
+            7 => Some("spreadsheet"),
+            8 => Some("subjective"),
+            9 => Some("newton-box"),
+            10 => Some("code"),
+            11 => Some("subjective"),
+            12 => Some("subjective"),
+            13 => Some("database"),
+            15 => Some("markup"),
+            16 => Some("subjective"),
+            18 => Some("system-design"),
+            _ => None,
+        }
+    }
+
+    fn parse_flexible_f64(value: Option<&serde_json::Value>) -> Option<f64> {
+        match value {
+            Some(serde_json::Value::Number(n)) => n.as_f64(),
+            Some(serde_json::Value::String(s)) => s.trim().parse::<f64>().ok(),
+            _ => None,
+        }
+    }
+
+    fn extract_api_error(data: &serde_json::Value, fallback: String) -> String {
+        data.get("message")
+            .or_else(|| data.get("detail"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or(fallback)
+    }
+
+    pub async fn fetch_assignment_details(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+        assignment_hash: &str,
+    ) -> Result<AssignmentDetailResponse, String> {
+        if !Self::is_safe_segment(course_hash) || !Self::is_safe_segment(assignment_hash) {
+            return Err("Invalid assignment identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/course/h/{}/assignment/h/{}/details/",
+            NEWTON_BASE_URL, course_hash, assignment_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid assignment details payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Assignment details fetch failed (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let assignment = data
+            .get("assignment")
+            .ok_or_else(|| "Invalid assignment details payload".to_string())?;
+
+        let mut mappings_by_q: HashMap<String, &serde_json::Value> = HashMap::new();
+        if let Some(mappings) = data
+            .get("assignment_course_user_question_mappings")
+            .and_then(|v| v.as_array())
+        {
+            for mapping in mappings {
+                if let Some(q_hash) = mapping
+                    .get("assignment_question")
+                    .and_then(|aq| aq.get("hash"))
+                    .and_then(|v| v.as_str())
+                {
+                    mappings_by_q.insert(q_hash.to_string(), mapping);
+                }
+            }
+        }
+
+        let mut questions: Vec<AssignmentDetailQuestion> = Vec::new();
+        if let Some(raw_questions) = assignment
+            .get("assignment_questions")
+            .and_then(|v| v.as_array())
+        {
+            for q in raw_questions {
+                let Some(q_hash) = q.get("hash").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let title = q
+                    .get("question_title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Untitled Question")
+                    .to_string();
+
+                let mapping = mappings_by_q.get(q_hash).copied();
+                let started = mapping.is_some();
+                let completed = mapping
+                    .and_then(|m| m.get("completed"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let all_test_case_passed = mapping
+                    .and_then(|m| m.get("all_test_case_passed"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let hide_playground = mapping
+                    .and_then(|m| m.get("hide_playground"))
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let earned_marks = mapping.and_then(|m| Self::parse_flexible_f64(m.get("marks")));
+                let max_test_case_passed = mapping
+                    .and_then(|m| m.get("max_test_case_passed"))
+                    .and_then(|v| v.as_u64());
+
+                let (earnable_points, earned_points) = match q.get("earnable_points") {
+                    Some(serde_json::Value::Object(obj)) => (
+                        Self::parse_flexible_f64(obj.get("earnable_points")),
+                        Self::parse_flexible_f64(obj.get("earned_points")),
+                    ),
+                    Some(other) => (Self::parse_flexible_f64(Some(other)), None),
+                    None => (None, None),
+                };
+
+                let topics = q
+                    .get("topics")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|t| {
+                                if let Some(s) = t.as_str() {
+                                    Some(s.to_string())
+                                } else {
+                                    t.get("title")
+                                        .and_then(|v| v.as_str())
+                                        .map(ToOwned::to_owned)
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let non_empty_str = |key: &str| {
+                    q.get(key)
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned)
+                };
+
+                questions.push(AssignmentDetailQuestion {
+                    hash: q_hash.to_string(),
+                    question_title: title,
+                    question_text: non_empty_str("question_text"),
+                    difficulty_type: q.get("difficulty_type").and_then(|v| v.as_i64()),
+                    question_type: q.get("question_type").and_then(|v| v.as_i64()),
+                    question_type_text: non_empty_str("question_type_text"),
+                    earnable_points,
+                    earned_points,
+                    max_marks: Self::parse_flexible_f64(q.get("max_marks")),
+                    earned_marks,
+                    number_of_test_cases: q.get("number_of_test_cases").and_then(|v| v.as_u64()),
+                    max_test_case_passed,
+                    input: non_empty_str("input"),
+                    output: non_empty_str("output"),
+                    constraints: non_empty_str("constraints"),
+                    example: non_empty_str("example"),
+                    topics,
+                    started,
+                    completed,
+                    all_test_case_passed,
+                    hide_playground,
+                });
+            }
+        }
+
+        let total_questions = questions.len() as u64;
+        let completed_questions = questions.iter().filter(|q| q.completed).count() as u64;
+        let percentage_complete = data
+            .get("percentage_complete")
+            .and_then(|v| v.as_f64())
+            .unwrap_or_else(|| {
+                if total_questions > 0 {
+                    (completed_questions as f64 / total_questions as f64) * 100.0
+                } else {
+                    0.0
+                }
+            });
+
+        let course = assignment.get("course");
+        let resolved_course_hash = course
+            .and_then(|c| c.get("hash"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(course_hash)
+            .to_string();
+        let resolved_course_name = course
+            .and_then(|c| {
+                c.get("short_display_name")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| c.get("title").and_then(|v| v.as_str()))
+            })
+            .unwrap_or("")
+            .to_string();
+
+        Ok(AssignmentDetailResponse {
+            hash: assignment
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or(assignment_hash)
+                .to_string(),
+            course_hash: resolved_course_hash,
+            course_name: resolved_course_name,
+            title: assignment
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Assignment")
+                .to_string(),
+            syllabus: assignment
+                .get("syllabus")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            end_timestamp: data
+                .get("end_timestamp")
+                .cloned()
+                .filter(|v| !v.is_null())
+                .or_else(|| assignment.get("end_timestamp").cloned().filter(|v| !v.is_null())),
+            completed: data
+                .get("completed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            total_questions,
+            completed_questions,
+            percentage_complete,
+            questions,
+        })
+    }
+
+    pub async fn resolve_question_playground(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+        assignment_hash: &str,
+        question_hash: &str,
+    ) -> Result<ResolvedPlayground, String> {
+        if !Self::is_safe_segment(course_hash)
+            || !Self::is_safe_segment(assignment_hash)
+            || !Self::is_safe_segment(question_hash)
+        {
+            return Err("Invalid question identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/course/h/{}/assignment/h/{}/question/h/{}/details/",
+            NEWTON_BASE_URL, course_hash, assignment_hash, question_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid playground details payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Could not open question (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let playground_hash = data
+            .get("hash")
+            .and_then(|v| v.as_str())
+            .filter(|s| Self::is_safe_segment(s))
+            .ok_or_else(|| "Playground link was not returned for this question".to_string())?
+            .to_string();
+
+        let question_type = data
+            .get("assignment_question")
+            .and_then(|aq| aq.get("question_type"))
+            .and_then(|v| v.as_i64());
+
+        let fallback_slug = data
+            .get("type")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| Self::is_safe_segment(s));
+
+        let playground_type = question_type
+            .and_then(Self::playground_slug_for_question_type)
+            .or(fallback_slug)
+            .ok_or_else(|| "This question type is not supported in a playground popup yet.".to_string())?
+            .to_string();
+
+        let playground_url = format!(
+            "{}/playground/{}/{}/",
+            NEWTON_BASE_URL, playground_type, playground_hash
+        );
+
+        Ok(ResolvedPlayground {
+            playground_hash,
+            playground_type,
+            url: playground_url,
+            question_type,
+        })
     }
 
     pub async fn fetch_assessments(
@@ -1730,5 +2078,26 @@ my.newtonschool.co\tFALSE\t/\tTRUE\t2500000000\taccess_token_ns_student_web\t%22
     fn errors_when_access_token_is_missing() {
         let sample = ".example.com\tTRUE\t/\tTRUE\t2500000000\tfoo\tbar\n";
         assert!(parse_newton_cookies(sample).is_err());
+    }
+
+    #[test]
+    fn maps_question_types_to_playground_slugs() {
+        use super::NewtonClient;
+        assert_eq!(NewtonClient::playground_slug_for_question_type(1), Some("markup"));
+        assert_eq!(NewtonClient::playground_slug_for_question_type(3), Some("code"));
+        assert_eq!(NewtonClient::playground_slug_for_question_type(10), Some("code"));
+        assert_eq!(NewtonClient::playground_slug_for_question_type(13), Some("database"));
+        assert_eq!(NewtonClient::playground_slug_for_question_type(18), Some("system-design"));
+        assert_eq!(NewtonClient::playground_slug_for_question_type(999), None);
+    }
+
+    #[test]
+    fn validates_safe_path_segments() {
+        use super::NewtonClient;
+        assert!(NewtonClient::is_safe_segment("ejkqa5xkw7a2"));
+        assert!(NewtonClient::is_safe_segment("system-design"));
+        assert!(!NewtonClient::is_safe_segment(""));
+        assert!(!NewtonClient::is_safe_segment("../admin"));
+        assert!(!NewtonClient::is_safe_segment("a/b"));
     }
 }

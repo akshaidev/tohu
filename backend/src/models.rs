@@ -164,6 +164,54 @@ pub struct AssignmentItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssignmentDetailQuestion {
+    pub hash: String,
+    pub question_title: String,
+    pub question_text: Option<String>,
+    pub difficulty_type: Option<i64>,
+    pub question_type: Option<i64>,
+    pub question_type_text: Option<String>,
+    pub earnable_points: Option<f64>,
+    pub earned_points: Option<f64>,
+    pub max_marks: Option<f64>,
+    pub earned_marks: Option<f64>,
+    pub number_of_test_cases: Option<u64>,
+    pub max_test_case_passed: Option<u64>,
+    pub input: Option<String>,
+    pub output: Option<String>,
+    pub constraints: Option<String>,
+    pub example: Option<String>,
+    pub topics: Vec<String>,
+    pub started: bool,
+    pub completed: bool,
+    pub all_test_case_passed: bool,
+    pub hide_playground: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssignmentDetailResponse {
+    pub hash: String,
+    pub course_hash: String,
+    pub course_name: String,
+    pub title: String,
+    pub syllabus: Option<String>,
+    pub end_timestamp: Option<serde_json::Value>,
+    pub completed: bool,
+    pub total_questions: u64,
+    pub completed_questions: u64,
+    pub percentage_complete: f64,
+    pub questions: Vec<AssignmentDetailQuestion>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedPlayground {
+    pub playground_hash: String,
+    pub playground_type: String,
+    pub url: String,
+    pub question_type: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssessmentMapping {
     pub attempt: Option<i64>,
     pub completed: bool,

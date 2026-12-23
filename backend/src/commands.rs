@@ -7,9 +7,9 @@ use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
 use crate::models::{
-    AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
-    LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording, SheetTimetablePayload,
-    SubjectAttendanceStat,
+    AssessmentItem, AssignmentDetailResponse, AssignmentItem, AuthSession, BatchPerformanceMetrics,
+    ContestItem, DegreeBatch, LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording,
+    ResolvedPlayground, SheetTimetablePayload, SubjectAttendanceStat,
 };
 use crate::newton_client::{parse_newton_cookies, NewtonClient};
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
@@ -35,6 +35,7 @@ pub fn clear_newton_session(app: AppHandle, client: State<'_, NewtonClient>) {
     app.state::<SsoState>().mark_clear_needed();
     for (label, window) in app.webview_windows() {
         if label.starts_with("tohu-assignment-")
+            || label.starts_with("tohu-playground-")
             || label.starts_with("tohu-quiz-")
             || label.starts_with("tohu-lecture-")
             || label.starts_with("tohu-live-")
@@ -221,6 +222,41 @@ pub async fn fetch_assignments(
     batch_hash: String,
 ) -> Result<Vec<AssignmentItem>, String> {
     client.fetch_assignments(&access_token, &batch_hash).await
+}
+
+#[tauri::command]
+pub async fn fetch_assignment_details(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+    assignment_hash: String,
+) -> Result<AssignmentDetailResponse, String> {
+    client
+        .fetch_assignment_details(&access_token, &course_hash, &assignment_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn open_assignment_question_playground(
+    app: AppHandle,
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+    assignment_hash: String,
+    question_hash: String,
+    title: String,
+) -> Result<ResolvedPlayground, String> {
+    let resolved = client
+        .resolve_question_playground(&access_token, &course_hash, &assignment_hash, &question_hash)
+        .await?;
+    open_newton_portal_window(
+        &app,
+        &client,
+        format!("tohu-playground-{}", resolved.playground_hash),
+        &resolved.url,
+        &title,
+    )?;
+    Ok(resolved)
 }
 
 #[tauri::command]

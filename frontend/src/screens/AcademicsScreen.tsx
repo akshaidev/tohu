@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
+  ChevronRight,
   Download,
   ExternalLink,
   FileText,
@@ -10,6 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
+import {
+  AssignmentQuestionsOverlay,
+  type SelectedAssignmentTarget,
+} from '../components/AssignmentQuestionsOverlay';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LectureVideoSection } from '../components/LectureVideoSection';
 import { formatDisplayError, isUnauthorizedError } from '../services/errors';
@@ -19,7 +24,6 @@ import {
   fetchAssessments,
   fetchAssignments,
   fetchContests,
-  openAssignmentWindow,
   openExternalUrl,
   openQuizWindow,
   revealFileInFinder,
@@ -295,6 +299,8 @@ export function AcademicsScreen({
   );
   const [activeTab, setActiveTab] = useState<SubjectTab>('lectures');
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
+  const [selectedAssignment, setSelectedAssignment] =
+    useState<SelectedAssignmentTarget | null>(null);
   const [selectedLecture, setSelectedLecture] = useState<LectureItem | null>(null);
   const [downloadingAssets, setDownloadingAssets] = useState<Record<string, boolean>>({});
   const [downloadedAssets, setDownloadedAssets] = useState<Record<string, string>>({});
@@ -341,6 +347,7 @@ export function AcademicsScreen({
     const items = buildDisplaySubjects(activeBatch?.subjects ?? [], loaded);
     setSelectedItemId(items[0]?.id ?? null);
     setSelectedLecture(null);
+    setSelectedAssignment(null);
     setDownloadedAssets({});
     setAssetError(null);
     setFailedAsset(null);
@@ -1381,17 +1388,19 @@ export function AcademicsScreen({
                           type="button"
                           className="detail-table-row detail-row-btn detail-cols-assignments"
                           onClick={() =>
-                            openAssignmentWindow(
-                              row.courseHash,
-                              row.hash,
-                              row.title
-                            ).catch(() => {})
+                            setSelectedAssignment({
+                              courseHash: row.courseHash,
+                              assignmentHash: row.hash,
+                              title: row.title,
+                              courseName: row.courseName,
+                              backLabel: 'Back to Assignments',
+                            })
                           }
                         >
                           <div className="detail-cell-main">
                             <span className="detail-row-title">
                               {row.title}
-                              <ExternalLink size={12} className="detail-inline-icon" />
+                              <ChevronRight size={13} className="detail-inline-icon" />
                             </span>
                             {(selectedItem.isCombined || row.totalCount > 0) && (
                               <span className="detail-row-sub">
@@ -1547,14 +1556,24 @@ export function AcademicsScreen({
                             if (c.kind === 'quiz') {
                               openQuizWindow(c.course_hash, c.hash, c.title).catch(() => {});
                             } else {
-                              openAssignmentWindow(c.course_hash, c.hash, c.title).catch(() => {});
+                              setSelectedAssignment({
+                                courseHash: c.course_hash,
+                                assignmentHash: c.hash,
+                                title: c.title,
+                                courseName: c.course_name,
+                                backLabel: 'Back to Contests',
+                              });
                             }
                           }}
                         >
                           <div className="detail-cell-main">
                             <span className="detail-row-title">
                               {c.title}
-                              <ExternalLink size={12} className="detail-inline-icon" />
+                              {c.kind === 'quiz' ? (
+                                <ExternalLink size={12} className="detail-inline-icon" />
+                              ) : (
+                                <ChevronRight size={13} className="detail-inline-icon" />
+                              )}
                             </span>
                             <span className="detail-row-sub">
                               {selectedItem.isCombined ? `${c.course_name} · ` : ''}
@@ -1826,6 +1845,17 @@ export function AcademicsScreen({
               )}
             </motion.div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {selectedAssignment && (
+          <AssignmentQuestionsOverlay
+            session={session}
+            target={selectedAssignment}
+            onClose={() => setSelectedAssignment(null)}
+            onSessionExpired={onSessionExpired}
+          />
         )}
       </AnimatePresence>
     </main>

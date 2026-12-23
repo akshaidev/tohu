@@ -8,6 +8,7 @@ import './styling/academics.css';
 import './styling/campus.css';
 import './styling/omen.css';
 import './styling/predict.css';
+import './styling/assignmentQuestions.css';
 import './styling/portalAtmosphere.css';
 import { App } from './App';
 
