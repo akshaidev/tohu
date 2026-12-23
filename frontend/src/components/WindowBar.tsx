@@ -9,7 +9,7 @@ import { TACTILE_SPRING } from '../configuration/motion';
 import { detectSemester, type DegreeBatch } from '../services/semester';
 import type { AuthSession } from '../services/session';
 
-export type NavTab = 'home' | 'academics' | 'campus';
+export type NavTab = 'home' | 'academics' | 'campus' | 'omen';
 
 interface WindowBarProps {
   session: AuthSession | null;
@@ -28,6 +28,7 @@ const NAV_ITEMS: { id: NavTab; label: string }[] = [
   { id: 'home', label: 'Home' },
   { id: 'academics', label: 'Academics' },
   { id: 'campus', label: 'Campus' },
+  { id: 'omen', label: 'Omen' },
 ];
 
 export function WindowBar({

@@ -137,6 +137,206 @@ html[data-theme='moonlit'] .academics-combine-btn:hover {
   border-bottom: 1px solid var(--hairline);
 }
 
+.academics-hero {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-bottom: 1.4rem;
+}
+
+.academics-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.academics-hero-kicker {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+.academics-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.45rem;
+}
+
+.academics-breakdown-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline);
+  background-color: var(--bg-elevated);
+  font-size: 0.76rem;
+}
+
+.academics-breakdown-name {
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+.academics-breakdown-stat {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.academics-odometer {
+  --odo-start: #4a5e42;
+  --odo-mid: #7d7946;
+  --odo-end: #a98648;
+  --odo-track: rgba(98, 119, 90, 0.16);
+  --odo-tick: rgba(98, 119, 90, 0.36);
+  --odo-knob-stroke: #4a5e42;
+  --odo-surface: rgba(250, 246, 236, 0.78);
+  --odo-border: rgba(139, 114, 70, 0.24);
+
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.9rem 1.2rem 0.85rem;
+  border-radius: 1.2rem;
+  border: 1px solid var(--odo-border);
+  background: var(--odo-surface);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  min-width: 196px;
+}
+
+html[data-theme='moonlit'] .academics-odometer {
+  --odo-start: #8edcf5;
+  --odo-mid: #c8e9f5;
+  --odo-end: #e8d9c5;
+  --odo-track: var(--bg-subtle);
+  --odo-tick: var(--hairline-strong);
+  --odo-knob-stroke: #8edcf5;
+  --odo-surface: rgba(15, 22, 35, 0.74);
+  --odo-border: var(--hairline);
+}
+
+.academics-odo-gauge {
+  position: relative;
+  width: 168px;
+  height: 98px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.academics-odo-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.academics-odo-tick {
+  stroke: var(--odo-tick);
+  stroke-linecap: round;
+}
+
+.academics-odo-track {
+  stroke: var(--odo-track);
+}
+
+.academics-odo-knob {
+  fill: var(--bg-elevated);
+  stroke: var(--odo-knob-stroke);
+  stroke-width: 2.2;
+}
+
+.academics-odo-readout {
+  position: absolute;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ink);
+}
+
+.academics-odo-num {
+  font-size: 2rem;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+.academics-odo-unit {
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.academics-odo-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.academics-odo-label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+}
+
+.academics-odo-ratio {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.academics-subject-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.academics-subject-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.academics-subject-pct {
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+.academics-subject-btn.is-active .academics-subject-pct {
+  color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  .academics-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .academics-odometer {
+    align-self: stretch;
+  }
+}
+
 .academics-tabs {
   display: inline-flex;
   align-items: center;
@@ -259,6 +459,8 @@ html[data-theme='moonlit'] .academics-combine-btn:hover {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+  flex: 1;
 }
 
 .academics-combined-dot {

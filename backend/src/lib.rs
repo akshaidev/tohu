@@ -40,6 +40,9 @@ pub fn run() {
             commands::fetch_lecture_slots,
             commands::fetch_sheet_timetable,
             commands::fetch_manifest,
+            commands::fetch_newton_leaderboard,
+            commands::open_support_requests_window,
+            commands::fetch_subject_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tohu");

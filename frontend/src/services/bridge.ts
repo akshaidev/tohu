@@ -297,6 +297,62 @@ export function fetchManifest(): Promise<Record<string, unknown>> {
   return invoke<Record<string, unknown>>('fetch_manifest');
 }
 
+export interface LeaderboardEntry {
+  username: string;
+  name: string;
+  uid?: string | null;
+  avatar?: string | null;
+  rank: number;
+  current_points: number;
+}
+
+export interface LeaderboardPage {
+  count: number;
+  has_next: boolean;
+  results: LeaderboardEntry[];
+  user_data?: LeaderboardEntry | null;
+}
+
+export function fetchNewtonLeaderboard(
+  accessToken: string,
+  batchHash: string,
+  period: 'monthly' | 'all_time',
+  startTimestamp: number | null,
+  endTimestamp: number | null,
+  limit = 15,
+  offset = 0
+): Promise<LeaderboardPage> {
+  return invoke<LeaderboardPage>('fetch_newton_leaderboard', {
+    accessToken,
+    batchHash,
+    period,
+    startTimestamp,
+    endTimestamp,
+    limit,
+    offset,
+  });
+}
+
+export interface SubjectAttendanceStat {
+  hash: string;
+  attended: number;
+  held: number;
+}
+
+export function openSupportRequestsWindow(batchHash: string): Promise<void> {
+  return invoke<void>('open_support_requests_window', { batchHash });
+}
+
+export function fetchSubjectStats(
+  accessToken: string,
+  subjectHashes: string[]
+): Promise<SubjectAttendanceStat[]> {
+  return invoke<SubjectAttendanceStat[]>('fetch_subject_stats', {
+    accessToken,
+    subjectHashes,
+  });
+}
+
 export async function subscribeSsoEvents(
   onSuccess: (session: AuthSession) => void,
   onError: (message: string) => void

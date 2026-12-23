@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::models::{
     AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
-    LectureItem, LectureSlotItem, SheetTimetablePayload,
+    LeaderboardPage, LectureItem, LectureSlotItem, SheetTimetablePayload, SubjectAttendanceStat,
 };
 use crate::newton_client::{parse_newton_cookies, NewtonClient};
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
@@ -390,4 +390,67 @@ pub async fn fetch_sheet_timetable(
 #[tauri::command]
 pub async fn fetch_manifest(client: State<'_, NewtonClient>) -> Result<serde_json::Value, String> {
     client.fetch_manifest().await
+}
+
+#[tauri::command]
+pub async fn fetch_newton_leaderboard(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    batch_hash: String,
+    period: String,
+    start_timestamp: Option<i64>,
+    end_timestamp: Option<i64>,
+    limit: u32,
+    offset: u32,
+) -> Result<LeaderboardPage, String> {
+    client
+        .fetch_newton_leaderboard(
+            &access_token,
+            &batch_hash,
+            &period,
+            start_timestamp,
+            end_timestamp,
+            limit,
+            offset,
+        )
+        .await
+}
+
+#[tauri::command]
+pub fn open_support_requests_window(
+    app: AppHandle,
+    batch_hash: String,
+) -> Result<(), String> {
+    let label = format!("tohu-requests-{}", batch_hash);
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = Url::parse(&format!(
+        "https://my.newtonschool.co/course/{}/details?tab=my-requests",
+        batch_hash
+    ))
+    .map_err(|e| e.to_string())?;
+
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url))
+        .title("Support & Requests")
+        .inner_size(1180.0, 780.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed to open support window: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn fetch_subject_stats(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    subject_hashes: Vec<String>,
+) -> Result<Vec<SubjectAttendanceStat>, String> {
+    client
+        .fetch_subject_stats(&access_token, &subject_hashes)
+        .await
 }

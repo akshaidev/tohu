@@ -16,8 +16,11 @@
   --login-cta-sheen: rgba(255, 244, 214, 0.28);
   --tt-ink: var(--ink);
   --tt-ink-tertiary: var(--ink-tertiary);
+  --tt-surface-subtle: var(--bg-subtle);
+  --tt-surface-solid: var(--bg-elevated);
   --tt-accent-soft: var(--accent-soft);
   --tt-border: var(--hairline);
+  --tt-border-strong: var(--hairline-strong);
 }
 
 html[data-theme='moonlit'] .campus-shell,
@@ -354,4 +357,86 @@ html[data-theme='moonlit'] .campus-modal {
   .cal-grid-layout {
     grid-template-columns: 1fr;
   }
+}
+
+.lb-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.lb-month-select {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline-strong);
+  background-color: var(--bg-elevated);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lb-cols {
+  grid-template-columns: 76px minmax(0, 1fr) 110px;
+}
+
+.lb-rank {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.lb-xp-head {
+  text-align: right;
+}
+
+.lb-xp {
+  text-align: right;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.lb-self-card {
+  border-color: var(--accent-line);
+}
+
+.detail-table-row.is-self {
+  background-color: var(--accent-soft);
+}
+
+.lb-sentinel {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lb-student {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.lb-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  border: 1px solid var(--hairline-strong);
+  background-color: var(--bg-subtle);
+  flex-shrink: 0;
+}
+
+.lb-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }

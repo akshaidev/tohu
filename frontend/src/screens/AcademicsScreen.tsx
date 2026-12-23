@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -95,6 +95,176 @@ function formatFileSize(bytes?: number | null): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+interface AttendanceStats {
+  attended: number;
+  total: number;
+  pct: number | null;
+}
+
+function toTimestampMs(value?: string | number | null): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'number') {
+    return value > 1e12 ? value : value * 1000;
+  }
+  if (/^\d+$/.test(value)) {
+    const num = Number(value);
+    return num > 1e12 ? num : num * 1000;
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function computeAttendanceStats(items: LectureItem[], nowMs: number): AttendanceStats {
+  let attended = 0;
+  let total = 0;
+  for (const lec of items) {
+    const isPresent = lec.attended || lec.attendance_waived;
+    const ts = toTimestampMs(lec.start_timestamp);
+    if (!isPresent && ts !== null && ts > nowMs) continue;
+    total += 1;
+    if (isPresent) attended += 1;
+  }
+  return {
+    attended,
+    total,
+    pct: total > 0 ? (attended / total) * 100 : null,
+  };
+}
+
+interface AttendanceOdometerProps {
+  stats: AttendanceStats;
+  loading: boolean;
+  label: string;
+  isCombined: boolean;
+}
+
+function AttendanceOdometer({ stats, loading, label, isCombined }: AttendanceOdometerProps) {
+  const uid = useId().replace(/:/g, '');
+  const gradId = `academics-odo-grad-${uid}`;
+  const hasValue = !loading && stats.pct !== null;
+  const clamped = hasValue ? Math.max(0, Math.min(100, stats.pct!)) : 0;
+
+  const vbW = 220;
+  const vbH = 128;
+  const cx = vbW / 2;
+  const cy = 108;
+  const radius = 80;
+  const strokeWidth = 12;
+  const arcPath = `M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`;
+  const arcLength = Math.PI * radius;
+  const dashOffset = arcLength * (1 - clamped / 100);
+  const knobAngle = Math.PI * (1 - clamped / 100);
+  const knobX = cx + radius * Math.cos(knobAngle);
+  const knobY = cy - radius * Math.sin(knobAngle);
+
+  const ticks = Array.from({ length: 21 }, (_, i) => {
+    const angle = Math.PI * (1 - i / 20);
+    const isMajor = i % 5 === 0;
+    const rInner = radius + 10;
+    const rOuter = rInner + (isMajor ? 6.5 : 3.5);
+    return {
+      x1: cx + rInner * Math.cos(angle),
+      y1: cy - rInner * Math.sin(angle),
+      x2: cx + rOuter * Math.cos(angle),
+      y2: cy - rOuter * Math.sin(angle),
+      isMajor,
+    };
+  });
+
+  const caption = loading
+    ? 'Loading attendance…'
+    : stats.total > 0
+      ? `${stats.attended} / ${stats.total} attended`
+      : 'No past lectures';
+
+  return (
+    <div
+      className="academics-odometer"
+      role="img"
+      aria-label={
+        hasValue
+          ? `${label} attendance: ${Math.round(clamped)}% (${stats.attended} of ${stats.total})`
+          : `${label} attendance: unavailable`
+      }
+    >
+      <div className="academics-odo-gauge">
+        <svg viewBox={`0 0 ${vbW} ${vbH}`} className="academics-odo-svg" aria-hidden="true">
+          <defs>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="var(--odo-start)" />
+              <stop offset="58%" stopColor="var(--odo-mid)" />
+              <stop offset="100%" stopColor="var(--odo-end)" />
+            </linearGradient>
+          </defs>
+
+          {ticks.map((t, idx) => (
+            <line
+              key={idx}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              strokeWidth={t.isMajor ? 1.4 : 0.95}
+              className="academics-odo-tick"
+            />
+          ))}
+
+          <path
+            d={arcPath}
+            fill="none"
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            className="academics-odo-track"
+          />
+
+          <motion.path
+            d={arcPath}
+            fill="none"
+            stroke={`url(#${gradId})`}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray={arcLength}
+            initial={false}
+            animate={{ strokeDashoffset: dashOffset, opacity: clamped > 0 ? 1 : 0 }}
+            transition={FLUID_SPRING}
+          />
+
+          <motion.circle
+            r={4}
+            className="academics-odo-knob"
+            initial={false}
+            animate={{
+              cx: knobX,
+              cy: knobY,
+              opacity: hasValue && clamped > 0 ? 1 : 0,
+              scale: hasValue && clamped > 0 ? 1 : 0.5,
+            }}
+            transition={FLUID_SPRING}
+          />
+        </svg>
+
+        <div className="academics-odo-readout">
+          {hasValue ? (
+            <>
+              <span className="academics-odo-num">{Math.round(clamped)}</span>
+              <span className="academics-odo-unit">%</span>
+            </>
+          ) : (
+            <span className="academics-odo-num">{loading ? '--' : '—'}</span>
+          )}
+        </div>
+      </div>
+
+      <div className="academics-odo-meta">
+        <span className="academics-odo-label">
+          {isCombined ? 'Combined attendance' : 'Attendance'}
+        </span>
+        <span className="academics-odo-ratio">{caption}</span>
+      </div>
+    </div>
+  );
+}
+
 export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) {
   const subjects = activeBatch?.subjects ?? [];
   const [combinations, setCombinations] = useState<SubjectCombination[]>(() =>
@@ -178,21 +348,32 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
     if (!activeBatch) return;
 
     let cancelled = false;
+    setLoadingLectures(true);
     setError(null);
 
-    if ((activeTab === 'lectures' || activeTab === 'resources') && lectures === null) {
-      setLoadingLectures(true);
-      fetchAllLectures(session.access_token, activeBatch.hash)
-        .then((data) => {
-          if (!cancelled) setLectures(data);
-        })
-        .catch((err) => {
-          if (!cancelled) setError(String(err));
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingLectures(false);
-        });
-    } else if (activeTab === 'assignments' && assignments === null) {
+    fetchAllLectures(session.access_token, activeBatch.hash)
+      .then((data) => {
+        if (!cancelled) setLectures(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLectures(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBatch, session.access_token]);
+
+  useEffect(() => {
+    if (!activeBatch) return;
+
+    let cancelled = false;
+    setError(null);
+
+    if (activeTab === 'assignments' && assignments === null) {
       setLoadingAssignments(true);
       fetchAssignments(session.access_token, activeBatch.hash)
         .then((data) => {
@@ -233,7 +414,7 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
     return () => {
       cancelled = true;
     };
-  }, [activeTab, activeBatch, session.access_token, lectures, assignments, assessments, contests]);
+  }, [activeTab, activeBatch, session.access_token, assignments, assessments, contests]);
 
   const handleAssetAction = async (asset: LectureAsset) => {
     const url = getAssetUrl(asset);
@@ -371,6 +552,65 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
     return lectures.filter((l) => hashSet.has(l.course.hash));
   }, [lectures, selectedItem]);
 
+  const attendanceBySubjectHash = useMemo(() => {
+    const map = new Map<string, AttendanceStats>();
+    if (!lectures) return map;
+    const nowMs = Date.now();
+    const grouped = new Map<string, LectureItem[]>();
+    for (const lec of lectures) {
+      const bucket = grouped.get(lec.course.hash) ?? [];
+      bucket.push(lec);
+      grouped.set(lec.course.hash, bucket);
+    }
+    for (const [hash, items] of grouped) {
+      map.set(hash, computeAttendanceStats(items, nowMs));
+    }
+    return map;
+  }, [lectures]);
+
+  const attendanceByDisplayId = useMemo(() => {
+    const map = new Map<string, AttendanceStats>();
+    if (!lectures) return map;
+    for (const item of displaySubjects) {
+      let attended = 0;
+      let total = 0;
+      for (const hash of item.hashes) {
+        const stats = attendanceBySubjectHash.get(hash);
+        if (stats) {
+          attended += stats.attended;
+          total += stats.total;
+        }
+      }
+      map.set(item.id, {
+        attended,
+        total,
+        pct: total > 0 ? (attended / total) * 100 : null,
+      });
+    }
+    return map;
+  }, [lectures, displaySubjects, attendanceBySubjectHash]);
+
+  const selectedAttendance: AttendanceStats = selectedItem
+    ? attendanceByDisplayId.get(selectedItem.id) ?? { attended: 0, total: 0, pct: null }
+    : { attended: 0, total: 0, pct: null };
+
+  const selectedBreakdown = useMemo(() => {
+    if (!selectedItem || !selectedItem.isCombined || !lectures) return [];
+    return selectedItem.hashes.map((hash) => {
+      const member = subjects.find((s) => s.hash === hash);
+      const stats = attendanceBySubjectHash.get(hash) ?? {
+        attended: 0,
+        total: 0,
+        pct: null,
+      };
+      return {
+        hash,
+        name: member?.name ?? hash,
+        stats,
+      };
+    });
+  }, [selectedItem, lectures, subjects, attendanceBySubjectHash]);
+
   const subjectResources = useMemo(() => {
     return subjectLectures.flatMap((lec) =>
       getValidAssets(lec).map((asset) => ({
@@ -476,6 +716,7 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
         <div className="academics-subject-list">
           {displaySubjects.map((item) => {
             const isSelected = item.id === selectedItem?.id;
+            const itemStats = lectures ? attendanceByDisplayId.get(item.id) : null;
             return (
               <button
                 key={item.id}
@@ -483,12 +724,19 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
                 className={`academics-subject-btn${isSelected ? ' is-active' : ''}`}
                 onClick={() => setSelectedItemId(item.id)}
               >
-                <span className="academics-subject-name">
-                  {item.isCombined && (
-                    <span className="academics-combined-dot" aria-hidden="true" />
+                <div className="academics-subject-row">
+                  <span className="academics-subject-name">
+                    {item.isCombined && (
+                      <span className="academics-combined-dot" aria-hidden="true" />
+                    )}
+                    <span className="academics-subject-title-text">{item.name}</span>
+                  </span>
+                  {itemStats && (
+                    <span className="academics-subject-pct">
+                      {itemStats.pct !== null ? `${Math.round(itemStats.pct)}%` : '—'}
+                    </span>
                   )}
-                  <span>{item.name}</span>
-                </span>
+                </div>
                 {item.isCombined && (
                   <span className="academics-subject-sub">{item.fullName}</span>
                 )}
@@ -503,11 +751,38 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
           <div className="detail-empty">No subjects available for this semester.</div>
         ) : (
           <div className="academics-content">
-            <header className="academics-header">
-              <h1 className="home-greeting">{selectedItem.name}</h1>
-              {selectedItem.fullName && selectedItem.fullName !== selectedItem.name && (
-                <p className="home-meta">{selectedItem.fullName}</p>
-              )}
+            <header className="academics-header academics-hero">
+              <div className="academics-hero-copy">
+                <span className="academics-hero-kicker">
+                  {selectedItem.isCombined ? 'COMBINED GROUP' : 'SUBJECT'}
+                </span>
+                <h1 className="home-greeting">{selectedItem.name}</h1>
+                {selectedItem.fullName && selectedItem.fullName !== selectedItem.name && (
+                  <p className="home-meta">{selectedItem.fullName}</p>
+                )}
+
+                {selectedItem.isCombined && selectedBreakdown.length > 0 && (
+                  <div className="academics-breakdown" aria-label="Attendance by course">
+                    {selectedBreakdown.map((member) => (
+                      <div key={member.hash} className="academics-breakdown-chip">
+                        <span className="academics-breakdown-name">{member.name}</span>
+                        <span className="academics-breakdown-stat">
+                          {member.stats.total > 0
+                            ? `${member.stats.attended}/${member.stats.total} · ${Math.round(member.stats.pct ?? 0)}%`
+                            : '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <AttendanceOdometer
+                stats={selectedAttendance}
+                loading={loadingLectures && !lectures}
+                label={selectedItem.name}
+                isCombined={selectedItem.isCombined}
+              />
             </header>
 
             <div className="academics-tabs" role="tablist" aria-label="Subject sections">

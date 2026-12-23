@@ -16,8 +16,9 @@ use crate::config::{
 };
 use crate::models::{
     AcademicMetric, AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics,
-    ContestItem, DegreeBatch, LectureItem, LectureSlotItem, NewtonLoginResponse, NewtonMeResponse,
-    NewtonMessageResponse, SheetTimetablePayload, SubjectStub,
+    ContestItem, DegreeBatch, LeaderboardEntry, LeaderboardPage, LectureItem, LectureSlotItem,
+    NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse, SheetTimetablePayload,
+    SubjectAttendanceStat, SubjectStub,
 };
 
 pub struct NewtonClient {
@@ -1151,6 +1152,199 @@ impl NewtonClient {
             .json::<serde_json::Value>()
             .await
             .map_err(|e| format!("Invalid manifest payload: {}", e))
+    }
+
+    fn parse_leaderboard_entry(item: &serde_json::Value) -> Option<LeaderboardEntry> {
+        let username = item
+            .get("username")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let first = item
+            .get("first_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let last = item
+            .get("last_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let full_name = format!("{} {}", first, last).trim().to_string();
+        let name = if full_name.is_empty() {
+            username.clone()
+        } else {
+            full_name
+        };
+
+        let uid = item
+            .get("profile")
+            .and_then(|p| p.get("uid"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+
+        let avatar = item
+            .get("profile")
+            .and_then(|p| p.get("avatar"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.to_string());
+
+        let rank = item.get("rank").and_then(|v| v.as_i64())?;
+        let current_points = item
+            .get("current_points")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+
+        Some(LeaderboardEntry {
+            username,
+            name,
+            uid,
+            avatar,
+            rank,
+            current_points,
+        })
+    }
+
+    pub async fn fetch_newton_leaderboard(
+        &self,
+        access_token: &str,
+        batch_hash: &str,
+        period: &str,
+        start_timestamp: Option<i64>,
+        end_timestamp: Option<i64>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<LeaderboardPage, String> {
+        let headers = Self::bearer_headers(access_token)?;
+        let start_str = start_timestamp.map(|v| v.to_string()).unwrap_or_default();
+        let end_str = end_timestamp.map(|v| v.to_string()).unwrap_or_default();
+
+        let url = format!(
+            "{}/api/v2/course/h/{}/leaderboard/?end_timestamp={}&filter_user_college=false&leaderboard_period={}&limit={}&offset={}&start_timestamp={}",
+            NEWTON_BASE_URL, batch_hash, end_str, period, limit, offset, start_str
+        );
+
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if response.status().as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        if !response.status().is_success() {
+            return Err(format!(
+                "Leaderboard fetch failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("Invalid leaderboard payload: {}", e))?;
+
+        let count = data.get("count").and_then(|v| v.as_i64()).unwrap_or(0);
+        let has_next = data
+            .get("next")
+            .and_then(|v| v.as_str())
+            .map(|s| !s.is_empty())
+            .unwrap_or(false);
+
+        let results = data
+            .get("results")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Self::parse_leaderboard_entry)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let user_data = data
+            .get("user_data")
+            .and_then(Self::parse_leaderboard_entry);
+
+        Ok(LeaderboardPage {
+            count,
+            has_next,
+            results,
+            user_data,
+        })
+    }
+
+    pub async fn fetch_subject_stats(
+        &self,
+        access_token: &str,
+        subject_hashes: &[String],
+    ) -> Result<Vec<SubjectAttendanceStat>, String> {
+        let mut handles = Vec::with_capacity(subject_hashes.len());
+
+        for hash in subject_hashes {
+            let http = self.http.clone();
+            let token = access_token.to_string();
+            let subject_hash = hash.clone();
+
+            handles.push(tokio::spawn(async move {
+                let headers = Self::bearer_headers(&token)?;
+                let url = format!(
+                    "{}/api/v2/course/h/{}/self_performance/?metrics=lectures",
+                    NEWTON_BASE_URL, subject_hash
+                );
+                let res = http
+                    .get(url)
+                    .headers(headers)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Network error: {}", e))?;
+
+                if res.status().as_u16() == 401 {
+                    return Err("UNAUTHORIZED".to_string());
+                }
+                if res.status().as_u16() == 404 {
+                    return Ok(None);
+                }
+                if !res.status().is_success() {
+                    return Ok(Some(SubjectAttendanceStat {
+                        hash: subject_hash,
+                        attended: 0,
+                        held: 0,
+                    }));
+                }
+
+                let data: serde_json::Value = res.json().await.unwrap_or_default();
+                let attended = data
+                    .get("total_lectures_attended")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+                let held = data
+                    .get("total_lectures")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0);
+
+                Ok(Some(SubjectAttendanceStat {
+                    hash: subject_hash,
+                    attended,
+                    held,
+                }))
+            }));
+        }
+
+        let mut stats = Vec::new();
+        for handle in handles {
+            match handle.await {
+                Ok(Ok(Some(stat))) => stats.push(stat),
+                Ok(Ok(None)) => {}
+                Ok(Err(err)) if err == "UNAUTHORIZED" => return Err(err),
+                _ => {}
+            }
+        }
+
+        Ok(stats)
     }
 
     async fn execute_login(&self, payload: serde_json::Value) -> Result<AuthSession, String> {

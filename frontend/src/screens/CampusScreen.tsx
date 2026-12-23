@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   CircleDot,
+  ExternalLink,
   LifeBuoy,
   Plus,
   Trash2,
@@ -12,7 +13,12 @@ import {
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
-import { fetchManifest } from '../services/bridge';
+import {
+  fetchManifest,
+  fetchNewtonLeaderboard,
+  openSupportRequestsWindow,
+  type LeaderboardEntry,
+} from '../services/bridge';
 import {
   buildHolidayMap,
   detectManifestCampus,
@@ -26,17 +32,57 @@ import {
   type EventCategory,
 } from '../services/calendar';
 import { detectSemester, type DegreeBatch } from '../services/semester';
+import type { AuthSession } from '../services/session';
 
 type CampusSection = 'calendar' | 'support' | 'leaderboard';
+type LeaderboardPeriod = 'monthly' | 'all_time';
+
+interface MonthOption {
+  key: string;
+  label: string;
+  startTimestamp: number;
+  endTimestamp: number | null;
+}
 
 interface CampusScreenProps {
+  session: AuthSession;
   activeBatch: DegreeBatch | null;
+}
+
+function buildRecentMonths(count = 6): MonthOption[] {
+  const now = new Date();
+  return Array.from({ length: count }, (_, idx) => {
+    const start = new Date(now.getFullYear(), now.getMonth() - idx, 1, 0, 0, 0, 0);
+    const end =
+      idx === 0
+        ? null
+        : new Date(now.getFullYear(), now.getMonth() - idx + 1, 0, 23, 59, 59, 999).getTime();
+    const label = start.toLocaleDateString('en-IN', {
+      month: 'long',
+      year: 'numeric',
+    });
+    return {
+      key: `${start.getFullYear()}-${start.getMonth()}`,
+      label,
+      startTimestamp: start.getTime(),
+      endTimestamp: end,
+    };
+  });
+}
+
+function getInitials(name: string): string {
+  return name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
 }
 
 const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 const EVENT_CATEGORIES: EventCategory[] = ['Personal', 'IA', 'Mid-Sem', 'End-Sem', 'Holiday'];
 
-export function CampusScreen({ activeBatch }: CampusScreenProps) {
+export function CampusScreen({ session, activeBatch }: CampusScreenProps) {
   const [section, setSection] = useState<CampusSection>('calendar');
   const [manifest, setManifest] = useState<Record<string, unknown> | null>(readCachedManifest);
   const [customEvents, setCustomEvents] = useState<CustomCalendarEvent[]>(readCustomEvents);
@@ -54,6 +100,114 @@ export function CampusScreen({ activeBatch }: CampusScreenProps) {
   const [draftEnd, setDraftEnd] = useState(todayKey);
   const [draftCategory, setDraftCategory] = useState<EventCategory>('Personal');
   const [draftHasClasses, setDraftHasClasses] = useState(true);
+
+  const monthOptions = useMemo(() => buildRecentMonths(6), []);
+  const [lbPeriod, setLbPeriod] = useState<LeaderboardPeriod>('monthly');
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(monthOptions[0].key);
+  const [lbEntries, setLbEntries] = useState<LeaderboardEntry[]>([]);
+  const [lbUser, setLbUser] = useState<LeaderboardEntry | null>(null);
+  const [lbCount, setLbCount] = useState(0);
+  const [lbHasNext, setLbHasNext] = useState(false);
+  const [lbLoading, setLbLoading] = useState(false);
+  const [lbLoadingMore, setLbLoadingMore] = useState(false);
+  const [lbError, setLbError] = useState<string | null>(null);
+
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const lbOffsetRef = useRef(0);
+  const lbInFlightRef = useRef(false);
+  const lbRequestIdRef = useRef(0);
+
+  const selectedMonth =
+    monthOptions.find((m) => m.key === selectedMonthKey) ?? monthOptions[0];
+
+  const loadLeaderboardPage = useCallback(
+    async (reset: boolean) => {
+      if (!activeBatch || (!reset && lbInFlightRef.current)) return;
+      const reqId = ++lbRequestIdRef.current;
+      lbInFlightRef.current = true;
+
+      const offset = reset ? 0 : lbOffsetRef.current;
+      if (reset) {
+        setLbLoading(true);
+        setLbLoadingMore(false);
+        setLbError(null);
+      } else {
+        setLbLoadingMore(true);
+      }
+
+      try {
+        const page = await fetchNewtonLeaderboard(
+          session.access_token,
+          activeBatch.hash,
+          lbPeriod,
+          lbPeriod === 'monthly' ? selectedMonth.startTimestamp : null,
+          lbPeriod === 'monthly' ? selectedMonth.endTimestamp : null,
+          15,
+          offset
+        );
+
+        if (reqId !== lbRequestIdRef.current) return;
+
+        setLbCount(page.count);
+        setLbHasNext(page.has_next);
+        if (page.user_data) {
+          setLbUser(page.user_data);
+        }
+
+        if (reset) {
+          setLbEntries(page.results);
+          lbOffsetRef.current = page.results.length;
+        } else {
+          setLbEntries((prev) => {
+            const seen = new Set(prev.map((e) => e.username));
+            const fresh = page.results.filter((e) => !seen.has(e.username));
+            const merged = [...prev, ...fresh];
+            lbOffsetRef.current = merged.length;
+            return merged;
+          });
+        }
+      } catch (err) {
+        if (reqId === lbRequestIdRef.current) {
+          setLbError(String(err));
+        }
+      } finally {
+        if (reqId === lbRequestIdRef.current) {
+          lbInFlightRef.current = false;
+          setLbLoading(false);
+          setLbLoadingMore(false);
+        }
+      }
+    },
+    [activeBatch, session.access_token, lbPeriod, selectedMonth]
+  );
+
+  useEffect(() => {
+    if (section !== 'leaderboard' || !activeBatch) return;
+    lbOffsetRef.current = 0;
+    setLbEntries([]);
+    setLbUser(null);
+    setLbCount(0);
+    setLbHasNext(false);
+    loadLeaderboardPage(true);
+  }, [section, activeBatch, lbPeriod, selectedMonthKey, loadLeaderboardPage]);
+
+  useEffect(() => {
+    if (section !== 'leaderboard' || !lbHasNext || lbLoading || lbLoadingMore) return;
+    const node = sentinelRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          loadLeaderboardPage(false);
+        }
+      },
+      { rootMargin: '160px' }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [section, lbHasNext, lbLoading, lbLoadingMore, loadLeaderboardPage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -431,9 +585,33 @@ export function CampusScreen({ activeBatch }: CampusScreenProps) {
                 <header className="academics-header">
                   <span className="home-kicker">CAMPUS / HELP</span>
                   <h1 className="home-greeting">Support &amp; Requests</h1>
-                  <p className="home-meta">Searchable FAQs and direct support tickets.</p>
+                  <p className="home-meta">
+                    Raise concerns and track your Newton School support requests.
+                  </p>
                 </header>
-                <div className="detail-empty">Up next.</div>
+
+                <div className="home-card detail-banner">
+                  <div className="detail-banner-copy">
+                    <span className="home-card-tag">NEWTON PORTAL</span>
+                    <span className="detail-row-title">My Requests</span>
+                    <span className="home-strip-desc">
+                      Opens your authenticated Newton School requests page in a dedicated window.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-primary pressable"
+                    style={{ width: 'auto', padding: '0 20px' }}
+                    disabled={!activeBatch}
+                    onClick={() => {
+                      if (!activeBatch) return;
+                      openSupportRequestsWindow(activeBatch.hash).catch(() => {});
+                    }}
+                  >
+                    <span>Open My Requests</span>
+                    <ExternalLink size={15} />
+                  </button>
+                </div>
               </motion.div>
             )}
 
@@ -449,9 +627,132 @@ export function CampusScreen({ activeBatch }: CampusScreenProps) {
                 <header className="academics-header">
                   <span className="home-kicker">CAMPUS / STANDINGS</span>
                   <h1 className="home-greeting">Leaderboard</h1>
-                  <p className="home-meta">Batch attendance XP rankings.</p>
+                  <p className="home-meta">
+                    {lbPeriod === 'monthly'
+                      ? `${selectedMonth.label} XP standings`
+                      : 'All-time XP standings'}
+                  </p>
                 </header>
-                <div className="detail-empty">Up next.</div>
+
+                <div className="detail-toolbar">
+                  <div className="lb-controls">
+                    <div className="tt-source-toggle" role="tablist" aria-label="Leaderboard period">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={lbPeriod === 'all_time'}
+                        className={`tt-source-btn${lbPeriod === 'all_time' ? ' is-active' : ''}`}
+                        onClick={() => setLbPeriod('all_time')}
+                      >
+                        All Time
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={lbPeriod === 'monthly'}
+                        className={`tt-source-btn${lbPeriod === 'monthly' ? ' is-active' : ''}`}
+                        onClick={() => setLbPeriod('monthly')}
+                      >
+                        Monthly
+                      </button>
+                    </div>
+
+                    {lbPeriod === 'monthly' && (
+                      <select
+                        aria-label="Select month"
+                        className="lb-month-select"
+                        value={selectedMonthKey}
+                        onChange={(e) => setSelectedMonthKey(e.target.value)}
+                      >
+                        {monthOptions.map((m) => (
+                          <option key={m.key} value={m.key}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  {lbCount > 0 && <span className="detail-count">{lbCount} students</span>}
+                </div>
+
+                {lbError && (
+                  <div className="home-error" role="alert">
+                    {lbError}
+                  </div>
+                )}
+
+                {lbUser && (
+                  <div className="detail-table lb-self-card">
+                    <div className="detail-table-row lb-cols is-self">
+                      <span className="lb-rank">#{lbUser.rank}</span>
+                      <div className="lb-student">
+                        {lbUser.avatar ? (
+                          <img
+                            src={lbUser.avatar}
+                            alt=""
+                            className="lb-avatar"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="lb-avatar lb-avatar-fallback">
+                            {getInitials(lbUser.name)}
+                          </span>
+                        )}
+                        <span className="detail-row-title">{lbUser.name}</span>
+                      </div>
+                      <span className="lb-xp">{lbUser.current_points.toLocaleString()} XP</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="detail-table">
+                  <div className="detail-table-head lb-cols">
+                    <span>RANK</span>
+                    <span>NAME</span>
+                    <span className="lb-xp-head">XP</span>
+                  </div>
+
+                  {lbLoading && lbEntries.length === 0 ? (
+                    <div className="detail-empty">Loading leaderboard...</div>
+                  ) : lbEntries.length === 0 ? (
+                    <div className="detail-empty">No standings available for this period.</div>
+                  ) : (
+                    lbEntries.map((entry) => {
+                      const isSelf =
+                        (lbUser?.uid && entry.uid && lbUser.uid === entry.uid) ||
+                        (lbUser?.username && entry.username === lbUser.username);
+                      return (
+                        <div
+                          key={`${entry.rank}-${entry.username}`}
+                          className={`detail-table-row lb-cols${isSelf ? ' is-self' : ''}`}
+                        >
+                          <span className="lb-rank">#{entry.rank}</span>
+                          <div className="lb-student">
+                            {entry.avatar ? (
+                              <img
+                                src={entry.avatar}
+                                alt=""
+                                className="lb-avatar"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <span className="lb-avatar lb-avatar-fallback">
+                                {getInitials(entry.name)}
+                              </span>
+                            )}
+                            <span className="detail-row-title">{entry.name}</span>
+                          </div>
+                          <span className="lb-xp">{entry.current_points.toLocaleString()}</span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div ref={sentinelRef} className="lb-sentinel">
+                  {lbLoadingMore && <span className="detail-count">Loading more...</span>}
+                </div>
               </motion.div>
             )}
           </AnimatePresence>

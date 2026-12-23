@@ -225,3 +225,28 @@ pub struct SheetTimetablePayload {
     #[serde(default)]
     pub schedule: Vec<SheetTimetableSlot>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaderboardEntry {
+    pub username: String,
+    pub name: String,
+    pub uid: Option<String>,
+    pub avatar: Option<String>,
+    pub rank: i64,
+    pub current_points: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaderboardPage {
+    pub count: i64,
+    pub has_next: bool,
+    pub results: Vec<LeaderboardEntry>,
+    pub user_data: Option<LeaderboardEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SubjectAttendanceStat {
+    pub hash: String,
+    pub attended: u64,
+    pub held: u64,
+}
