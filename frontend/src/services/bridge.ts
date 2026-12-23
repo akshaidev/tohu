@@ -31,6 +31,10 @@ export function openNewtonSsoWindow(): Promise<void> {
   return invoke<void>('open_newton_login');
 }
 
+export function loginWithCookiesFile(filePath: string): Promise<AuthSession> {
+  return invoke<AuthSession>('login_with_cookies_file', { filePath });
+}
+
 export function verifyStoredSession(
   accessToken: string,
   refreshToken?: string | null
@@ -287,6 +291,10 @@ export function fetchSheetTimetable(
     campus,
     sem,
   });
+}
+
+export function fetchManifest(): Promise<Record<string, unknown>> {
+  return invoke<Record<string, unknown>>('fetch_manifest');
 }
 
 export async function subscribeSsoEvents(

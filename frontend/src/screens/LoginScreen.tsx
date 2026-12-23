@@ -23,6 +23,7 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  Cookie,
   ExternalLink,
   Eye,
   EyeOff,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import {
+  loginWithCookiesFile,
   loginWithEmail,
   openNewtonSsoWindow,
   requestPasswordReset,
@@ -1486,6 +1488,8 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
   const [showPassword, setShowPassword] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
+  const [cookieOpen, setCookieOpen] = useState(false);
+  const [cookiePath, setCookiePath] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1630,6 +1634,21 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
   async function handleNewtonSso() {
     setError(null); setNotice(null); playSound(soundEnabled, 'tab');
     try { await openNewtonSsoWindow(); } catch (err) { raiseError(String(err)); }
+  }
+
+  async function handleCookieImportSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const session = await loginWithCookiesFile(cookiePath);
+      triggerSuccessHandoff(session);
+    } catch (err) {
+      raiseError(String(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const cardHeading = mode === 'phone' ? (otpSent ? 'Enter 4-digit code' : 'Welcome back') : forgotMode ? 'Reset password' : 'Sign in with email';
@@ -1868,6 +1887,76 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
                 <span className="sso-badge" aria-hidden="true"><ExternalLink size={13} /></span>
                 <span>Login with Newton</span>
               </button>
+
+              <div className="cookie-import-block">
+                <button
+                  type="button"
+                  className="cookie-import-toggle"
+                  aria-expanded={cookieOpen}
+                  disabled={busy}
+                  onClick={() => {
+                    setCookieOpen((prev) => !prev);
+                    setError(null);
+                    setNotice(null);
+                    playSound(soundEnabled, 'tab');
+                  }}
+                >
+                  <Cookie size={13} />
+                  <span>{cookieOpen ? 'Hide cookies.txt import' : 'Import cookies.txt'}</span>
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {cookieOpen && (
+                    <motion.form
+                      key="cookie-form"
+                      className="cookie-import-form"
+                      onSubmit={handleCookieImportSubmit}
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={FLUID_SPRING}
+                    >
+                      <div className="cookie-import-inner">
+                        <div className="cookie-import-row">
+                          <div className="input-shell">
+                            <input
+                              type="text"
+                              className="text-input cookie-path-input"
+                              placeholder="/Users/you/Downloads/cookies.txt"
+                              aria-label="Path to cookies.txt"
+                              value={cookiePath}
+                              onChange={(e) => setCookiePath(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setCookieOpen(false);
+                                }
+                              }}
+                              disabled={busy}
+                              autoFocus
+                              required
+                            />
+                            <div className="input-progress-track" aria-hidden="true">
+                              <motion.div
+                                className="input-progress-fill"
+                                initial={false}
+                                animate={{ scaleX: cookiePath.trim().length > 0 ? 1 : 0 }}
+                                transition={TAUT_SPRING}
+                              />
+                            </div>
+                          </div>
+                          <button
+                            type="submit"
+                            className="cookie-import-submit"
+                            disabled={busy || !cookiePath.trim()}
+                          >
+                            {busy ? <Loader2 size={14} className="spin" /> : <span>Import</span>}
+                          </button>
+                        </div>
+                      </div>
+                    </motion.form>
+                  )}
+                </AnimatePresence>
+              </div>
             </motion.div>
           </motion.div>
         </section>

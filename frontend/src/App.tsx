@@ -5,6 +5,7 @@ import { ThemeTransition, type TransitionOrigin } from './components/ThemeTransi
 import { LoginScreen } from './screens/LoginScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { AcademicsScreen } from './screens/AcademicsScreen';
+import { CampusScreen } from './screens/CampusScreen';
 import { applyTheme, readInitialTheme, type ThemeMode } from './configuration/theme';
 import {
   clearStoredSession,
@@ -172,6 +173,8 @@ export function App() {
         {session ? (
           activeTab === 'academics' ? (
             <AcademicsScreen session={session} activeBatch={activeBatch} />
+          ) : activeTab === 'campus' ? (
+            <CampusScreen activeBatch={activeBatch} />
           ) : (
             <HomeScreen
               session={session}

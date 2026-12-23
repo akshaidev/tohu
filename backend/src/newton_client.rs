@@ -11,8 +11,8 @@ use serde_json::json;
 use url::Url;
 
 use crate::config::{
-    NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET, NEWTON_LOGIN_URL, USER_AGENT,
-    VOIDD_DISPATCHER_URL,
+    MANIFEST_URL, NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET, NEWTON_LOGIN_URL,
+    USER_AGENT, VOIDD_DISPATCHER_URL,
 };
 use crate::models::{
     AcademicMetric, AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics,
@@ -1131,6 +1131,28 @@ impl NewtonClient {
         Ok(Some(payload))
     }
 
+    pub async fn fetch_manifest(&self) -> Result<serde_json::Value, String> {
+        let response = self
+            .http
+            .get(MANIFEST_URL)
+            .header(ACCEPT, HeaderValue::from_static("application/json"))
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if !response.status().is_success() {
+            return Err(format!(
+                "Manifest fetch failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+
+        response
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|e| format!("Invalid manifest payload: {}", e))
+    }
+
     async fn execute_login(&self, payload: serde_json::Value) -> Result<AuthSession, String> {
         let response = self
             .http
@@ -1297,4 +1319,109 @@ fn create_unique_file(dir: &Path, filename: &str) -> Result<(PathBuf, File), Str
     }
 
     Err("Could not allocate a unique filename in Downloads".to_string())
+}
+
+pub fn parse_newton_cookies(content: &str) -> Result<(String, Option<String>), String> {
+    let mut best_access: Option<(bool, i64, u8, String)> = None;
+    let mut best_refresh: Option<(bool, i64, u8, String)> = None;
+
+    for raw_line in content.lines() {
+        let mut line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(stripped) = line.strip_prefix("#HttpOnly_") {
+            line = stripped.trim_start();
+        } else if line.starts_with('#') {
+            continue;
+        }
+
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 7 {
+            continue;
+        }
+
+        let domain = parts[0].trim().to_ascii_lowercase();
+        let clean_domain = domain.trim_start_matches('.');
+        if clean_domain != "newtonschool.co" && !clean_domain.ends_with(".newtonschool.co") {
+            continue;
+        }
+
+        let domain_rank: u8 = if clean_domain == "my.newtonschool.co" {
+            2
+        } else if clean_domain == "newtonschool.co" {
+            1
+        } else {
+            0
+        };
+
+        let expires: i64 = parts[4].trim().parse().unwrap_or(0);
+        let now_secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let is_unexpired = expires == 0 || expires > now_secs;
+
+        let name = parts[5].trim();
+        let raw_val = parts[6..].join("\t");
+        let val = decode_percent(raw_val.trim()).trim_matches('"').to_string();
+        if val.is_empty() {
+            continue;
+        }
+
+        let candidate = (is_unexpired, expires, domain_rank, val);
+        if name == "access_token_ns_student_web" {
+            let replace = best_access
+                .as_ref()
+                .map(|cur| (candidate.0, candidate.2, candidate.1) > (cur.0, cur.2, cur.1))
+                .unwrap_or(true);
+            if replace {
+                best_access = Some(candidate);
+            }
+        } else if name == "refresh_token_ns_student_web" {
+            let replace = best_refresh
+                .as_ref()
+                .map(|cur| (candidate.0, candidate.2, candidate.1) > (cur.0, cur.2, cur.1))
+                .unwrap_or(true);
+            if replace {
+                best_refresh = Some(candidate);
+            }
+        }
+    }
+
+    let access_token = best_access
+        .map(|(_, _, _, v)| v)
+        .ok_or_else(|| {
+            "No Newton access token (access_token_ns_student_web) found in cookies file"
+                .to_string()
+        })?;
+    let refresh_token = best_refresh.map(|(_, _, _, v)| v);
+
+    Ok((access_token, refresh_token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_newton_cookies;
+
+    #[test]
+    fn parses_netscape_cookies_with_httponly_and_domain_filtering() {
+        let sample = "\
+# Netscape HTTP Cookie File
+.example.com\tTRUE\t/\tTRUE\t2500000000\taccess_token_ns_student_web\twrong_domain
+.newtonschool.co\tTRUE\t/\tTRUE\t1000\taccess_token_ns_student_web\texpired_token
+#HttpOnly_.newtonschool.co\tTRUE\t/\tTRUE\t2500000000\taccess_token_ns_student_web\tvalid_shared
+my.newtonschool.co\tFALSE\t/\tTRUE\t2500000000\taccess_token_ns_student_web\t%22valid_my%22
+#HttpOnly_my.newtonschool.co\tFALSE\t/\tTRUE\t0\trefresh_token_ns_student_web\tvalid_refresh
+";
+        let (access, refresh) = parse_newton_cookies(sample).expect("should parse cookies");
+        assert_eq!(access, "valid_my");
+        assert_eq!(refresh.as_deref(), Some("valid_refresh"));
+    }
+
+    #[test]
+    fn errors_when_access_token_is_missing() {
+        let sample = ".example.com\tTRUE\t/\tTRUE\t2500000000\tfoo\tbar\n";
+        assert!(parse_newton_cookies(sample).is_err());
+    }
 }

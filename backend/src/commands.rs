@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -8,7 +9,7 @@ use crate::models::{
     AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
     LectureItem, LectureSlotItem, SheetTimetablePayload,
 };
-use crate::newton_client::NewtonClient;
+use crate::newton_client::{parse_newton_cookies, NewtonClient};
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
 use crate::sso_window::{open_newton_sso, SsoState};
 
@@ -78,6 +79,65 @@ pub async fn forgot_password(
 #[tauri::command]
 pub fn open_newton_login(app: AppHandle) -> Result<(), String> {
     open_newton_sso(&app)
+}
+
+fn resolve_cookie_file_path(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+        .unwrap_or(trimmed)
+        .trim();
+
+    if unquoted.is_empty() {
+        return Err("Enter a path to your cookies.txt file".to_string());
+    }
+
+    if let Some(rest) = unquoted.strip_prefix("~/") {
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| "Could not resolve home directory".to_string())?;
+        return Ok(PathBuf::from(home).join(rest));
+    }
+
+    Ok(PathBuf::from(unquoted))
+}
+
+#[tauri::command]
+pub async fn login_with_cookies_file(
+    app: AppHandle,
+    client: State<'_, NewtonClient>,
+    file_path: String,
+) -> Result<AuthSession, String> {
+    let path = resolve_cookie_file_path(&file_path)?;
+    let metadata = fs::metadata(&path)
+        .map_err(|_| format!("Could not find cookies file: {}", path.display()))?;
+    if !metadata.is_file() {
+        return Err("Provided path is not a file".to_string());
+    }
+    if metadata.len() > 5 * 1024 * 1024 {
+        return Err("Cookies file is too large (max 5 MB)".to_string());
+    }
+
+    let raw_bytes = fs::read(&path)
+        .map_err(|e| format!("Failed to read cookies file: {}", e))?;
+    let content = String::from_utf8_lossy(&raw_bytes);
+    let (access_token, refresh_token) = parse_newton_cookies(&content)?;
+
+    match client
+        .hydrate_session(access_token, refresh_token, None, None, None)
+        .await
+    {
+        Ok(session) => {
+            close_hidden_window(&app);
+            Ok(session)
+        }
+        Err(err) if err == "UNAUTHORIZED" => Err(
+            "Imported cookies are expired or invalid. Export a fresh cookies.txt from my.newtonschool.co."
+                .to_string(),
+        ),
+        Err(err) => Err(err),
+    }
 }
 
 #[tauri::command]
@@ -325,4 +385,9 @@ pub async fn fetch_sheet_timetable(
     sem: String,
 ) -> Result<Option<SheetTimetablePayload>, String> {
     client.fetch_sheet_timetable(&campus, &sem).await
+}
+
+#[tauri::command]
+pub async fn fetch_manifest(client: State<'_, NewtonClient>) -> Result<serde_json::Value, String> {
+    client.fetch_manifest().await
 }

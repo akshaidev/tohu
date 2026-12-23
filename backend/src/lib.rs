@@ -23,6 +23,7 @@ pub fn run() {
             commands::login_with_email,
             commands::forgot_password,
             commands::open_newton_login,
+            commands::login_with_cookies_file,
             commands::verify_stored_session,
             commands::fetch_degree_batches,
             commands::fetch_batch_performance,
@@ -38,6 +39,7 @@ pub fn run() {
             commands::reveal_file_in_finder,
             commands::fetch_lecture_slots,
             commands::fetch_sheet_timetable,
+            commands::fetch_manifest,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tohu");
