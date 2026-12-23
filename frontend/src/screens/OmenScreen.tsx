@@ -2,12 +2,14 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
+  Calendar as CalendarIcon,
   ChevronDown,
   Minus,
   Plus,
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
+import { PredictScreen } from './PredictScreen';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { formatDisplayError, isUnauthorizedError } from '../services/errors';
@@ -202,6 +204,7 @@ export function OmenScreen({
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [simMap, setSimMap] = useState<Record<string, SimDelta>>({});
+  const [predictOpen, setPredictOpen] = useState(false);
 
   const combinations = useMemo(
     () => (activeBatch ? readCombinations(activeBatch.hash) : []),
@@ -378,35 +381,47 @@ export function OmenScreen({
             </div>
 
             <div className="omen-controls">
-              <div
-                className="omen-threshold-toggle"
-                role="tablist"
-                aria-label="Attendance threshold"
-              >
-                {([75, 65] as const).map((value) => {
-                  const isActive = threshold === value;
-                  return (
-                    <button
-                      key={value}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      className={`omen-threshold-btn pressable${isActive ? ' is-active' : ''}`}
-                      onClick={() => handleThresholdChange(value)}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="omen-threshold-pill"
-                          className="omen-threshold-indicator"
-                          transition={TACTILE_SPRING}
-                        />
-                      )}
-                      <span className="omen-threshold-label">
-                        {value === 75 ? '75% Standard' : '65% Medical'}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="omen-controls-stack">
+                <button
+                  type="button"
+                  className="omen-predict-btn pressable"
+                  disabled={!activeBatch}
+                  onClick={() => setPredictOpen(true)}
+                >
+                  <CalendarIcon size={14} />
+                  <span>Predict</span>
+                </button>
+
+                <div
+                  className="omen-threshold-toggle"
+                  role="tablist"
+                  aria-label="Attendance threshold"
+                >
+                  {([75, 65] as const).map((value) => {
+                    const isActive = threshold === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        className={`omen-threshold-btn pressable${isActive ? ' is-active' : ''}`}
+                        onClick={() => handleThresholdChange(value)}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="omen-threshold-pill"
+                            className="omen-threshold-indicator"
+                            transition={TACTILE_SPRING}
+                          />
+                        )}
+                        <span className="omen-threshold-label">
+                          {value === 75 ? '75% Standard' : '65% Medical'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <button
@@ -815,6 +830,19 @@ export function OmenScreen({
           </section>
         </motion.div>
       </div>
+
+      <AnimatePresence>
+        {predictOpen && activeBatch && (
+          <PredictScreen
+            activeBatch={activeBatch}
+            threshold={threshold}
+            overall={overall}
+            displaySubjects={displaySubjects}
+            statsMap={statsMap}
+            onClose={() => setPredictOpen(false)}
+          />
+        )}
+      </AnimatePresence>
     </main>
   );
 }

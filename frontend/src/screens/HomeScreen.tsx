@@ -5,6 +5,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   ExternalLink,
   FileText,
@@ -121,8 +122,9 @@ function ArcGauge({ percent, compact = false, loading = false, gradientId }: Arc
       >
         <defs>
           <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="var(--accent)" />
-            <stop offset="100%" stopColor="var(--warm-glint)" />
+            <stop offset="0%" stopColor="var(--home-rail-start)" />
+            <stop offset="62%" stopColor="var(--home-rail-mid)" />
+            <stop offset="100%" stopColor="var(--home-rail-end)" />
           </linearGradient>
         </defs>
 
@@ -334,6 +336,12 @@ export function HomeScreen({
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotsError, setSlotsError] = useState<string | null>(null);
   const [slotsRetryKey, setSlotsRetryKey] = useState(0);
+  const [nowTs, setNowTs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTs(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const [sheetPayload, setSheetPayload] = useState<SheetTimetablePayload | null>(null);
   const [sheetFetched, setSheetFetched] = useState(false);
@@ -1080,7 +1088,7 @@ export function HomeScreen({
                         <div className="tt-empty">No classes scheduled for this day.</div>
                       ) : (
                         newtonDaySlots.map((slot) => {
-                          const now = Date.now();
+                          const now = nowTs;
                           const isLive =
                             now >= slot.start_timestamp && now <= slot.end_timestamp;
                           const isUpcoming = now < slot.start_timestamp;
@@ -1091,105 +1099,132 @@ export function HomeScreen({
                               : 'Done';
                           const hasMeta =
                             Boolean(slot.room) || slot.additional_courses.length > 0;
-                          const hasAction = Boolean(slot.lecture_hash);
+                          const canJoinNow =
+                            Boolean(slot.lecture_hash) &&
+                            (isLive || slot.can_join_lecture);
+                          const showJoinBtn = isUpcoming || isLive || canJoinNow;
+                          const hasAction = showJoinBtn || Boolean(slot.lecture_hash);
 
                           return (
                             <article
                               key={slot.hash}
-                              className={`tt-card${isLive ? ' is-live' : ''}`}
+                              className={`tt-card tt-newton-card${isLive ? ' is-live' : ''}${!isLive && !isUpcoming ? ' is-done' : ''}`}
                               onMouseMove={handleTtCardPointerMove}
                               onMouseLeave={handleTtCardPointerLeave}
                             >
-                              <div className="tt-card-layout">
-                                <div className="tt-time-rail">
-                                  <span className="tt-time-start">
-                                    {formatClock(slot.start_timestamp)}
-                                  </span>
-                                  <span className="tt-time-end">
-                                    {formatClock(slot.end_timestamp)}
-                                  </span>
-                                </div>
-
-                                <div className="tt-card-body">
-                                  <div className="tt-card-head">
-                                    <div className="tt-card-copy">
-                                      <div className="tt-card-title-row">
-                                        <span className="tt-card-subject">
-                                          {slot.course_name}
-                                        </span>
+                              <div className="tt-newton-inner">
+                                <div className="tt-newton-top">
+                                  <div className="tt-newton-info">
+                                    <div className="tt-newton-meta-row">
+                                      <h3 className="tt-newton-title">
+                                        {slot.course_name}
+                                      </h3>
+                                      <span
+                                        className={`tt-newton-status${isLive ? ' is-live' : isUpcoming ? ' is-upcoming' : ''}`}
+                                      >
                                         <span
-                                          className={`tt-state-tag${isLive ? ' is-live' : isUpcoming ? ' is-upcoming' : ''}`}
-                                        >
-                                          {isLive && (
-                                            <span
-                                              className="tt-live-dot"
-                                              aria-hidden="true"
-                                            />
-                                          )}
-                                          <span>{statusLabel}</span>
-                                        </span>
-                                      </div>
-
-                                      {slot.lecture_title && (
-                                        <p className="tt-card-topic">{slot.lecture_title}</p>
-                                      )}
+                                          className="tt-newton-status-dot"
+                                          aria-hidden="true"
+                                        />
+                                        <span>{statusLabel}</span>
+                                      </span>
                                     </div>
 
-                                    {hasAction && (
-                                      <div className="tt-card-actions">
-                                        {slot.can_join_lecture ? (
-                                          <button
-                                            type="button"
-                                            className="tt-join-btn pressable"
-                                            onMouseMove={handleTtCtaPointerMove}
-                                            onClick={() =>
-                                              openLiveLectureWindow(
-                                                slot.lecture_hash!,
-                                                slot.course_name
-                                              ).catch(() => {})
-                                            }
-                                          >
-                                            <span className="tt-join-inner">
-                                              <Radio size={13} />
-                                              <span>Join Live</span>
-                                            </span>
-                                          </button>
-                                        ) : (
-                                          <button
-                                            type="button"
-                                            className="tt-open-btn pressable"
-                                            onClick={() =>
-                                              openLectureWindow(
-                                                slot.course_hash,
-                                                slot.lecture_hash!,
-                                                slot.lecture_title || slot.course_name
-                                              ).catch(() => {})
-                                            }
-                                          >
-                                            <ExternalLink size={12} />
-                                            <span>Open</span>
-                                          </button>
-                                        )}
-                                      </div>
+                                    {slot.lecture_title && (
+                                      <p className="tt-newton-topic">
+                                        {slot.lecture_title}
+                                      </p>
                                     )}
                                   </div>
 
-                                  {hasMeta && (
-                                    <div className="tt-card-meta">
-                                      {slot.room && (
-                                        <span className="tt-meta-pill">
-                                          <MapPin size={11} />
-                                          <span>{slot.room}</span>
-                                        </span>
-                                      )}
-                                      {slot.additional_courses.map((extra) => (
-                                        <span key={extra} className="tt-meta-tag">
-                                          {extra}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
+                                  <span
+                                    className={`tt-newton-time-pill${isLive ? ' is-live' : isUpcoming ? ' is-upcoming' : ''}`}
+                                  >
+                                    <Clock size={12} aria-hidden="true" />
+                                    <span>
+                                      {formatClock(slot.start_timestamp)} –{' '}
+                                      {formatClock(slot.end_timestamp)}
+                                    </span>
+                                  </span>
                                 </div>
+
+                                {(hasMeta || hasAction) && (
+                                  <>
+                                    <div className="tt-newton-divider" />
+                                    <div className="tt-newton-bottom">
+                                      <div className="tt-newton-location-group">
+                                        {slot.room && (
+                                          <span className="tt-newton-room-pill">
+                                            <MapPin size={12} aria-hidden="true" />
+                                            <span>{slot.room}</span>
+                                          </span>
+                                        )}
+                                        {slot.additional_courses.map((extra) => (
+                                          <span
+                                            key={extra}
+                                            className="tt-newton-course-tag"
+                                          >
+                                            {extra}
+                                          </span>
+                                        ))}
+                                      </div>
+
+                                      {hasAction && (
+                                        <div className="tt-card-actions">
+                                          {showJoinBtn ? (
+                                            <button
+                                              type="button"
+                                              className={`tt-join-btn${canJoinNow ? ' pressable' : ''}`}
+                                              disabled={!canJoinNow}
+                                              title={
+                                                canJoinNow
+                                                  ? undefined
+                                                  : 'Available once this class starts'
+                                              }
+                                              onMouseMove={
+                                                canJoinNow
+                                                  ? handleTtCtaPointerMove
+                                                  : undefined
+                                              }
+                                              onClick={() => {
+                                                if (!canJoinNow || !slot.lecture_hash) {
+                                                  return;
+                                                }
+                                                openLiveLectureWindow(
+                                                  slot.lecture_hash,
+                                                  slot.course_name
+                                                ).catch(() => {});
+                                              }}
+                                            >
+                                              <span className="tt-join-inner">
+                                                <Radio size={13} />
+                                                <span>
+                                                  {canJoinNow ? 'Join Live' : 'Join Class'}
+                                                </span>
+                                              </span>
+                                            </button>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              className="tt-open-btn pressable"
+                                              onClick={() =>
+                                                openLectureWindow(
+                                                  slot.course_hash,
+                                                  slot.lecture_hash!,
+                                                  slot.lecture_title ||
+                                                    slot.course_name
+                                                ).catch(() => {})
+                                              }
+                                            >
+                                              <ExternalLink size={12} />
+                                              <span>Open</span>
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             </article>
                           );

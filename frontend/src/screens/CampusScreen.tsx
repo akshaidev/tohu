@@ -4,7 +4,8 @@ import {
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
-  CircleDot,
+  ChevronsUpDown,
+  Crosshair,
   ExternalLink,
   LifeBuoy,
   Plus,
@@ -352,41 +353,51 @@ export function CampusScreen({
     .toUpperCase();
 
   return (
-    <main className="academics-shell campus-shell">
-      <aside className="academics-sidebar" aria-label="Campus sections">
-        <div className="academics-sidebar-head">
-          <div className="academics-sidebar-copy">
-            <span className="academics-sidebar-title">Campus</span>
-            <span className="academics-sidebar-count">3 sections</span>
+    <main className="academics-shell acad-shell campus-shell">
+      <aside className="acad-sidebar" aria-label="Campus sections">
+        <div className="acad-sidebar-head">
+          <div className="acad-sidebar-copy">
+            <span className="acad-sidebar-title">Campus</span>
+            <span className="acad-sidebar-count">3 sections</span>
           </div>
         </div>
 
-        <div className="academics-subject-list">
-          <button
-            type="button"
-            className={`academics-subject-btn campus-nav-btn${section === 'calendar' ? ' is-active' : ''}`}
-            onClick={() => setSection('calendar')}
-          >
-            <CalendarIcon size={15} />
-            <span>Calendar</span>
-          </button>
-          <button
-            type="button"
-            className={`academics-subject-btn campus-nav-btn${section === 'support' ? ' is-active' : ''}`}
-            onClick={() => setSection('support')}
-          >
-            <LifeBuoy size={15} />
-            <span>Support &amp; Requests</span>
-          </button>
-          <button
-            type="button"
-            className={`academics-subject-btn campus-nav-btn${section === 'leaderboard' ? ' is-active' : ''}`}
-            onClick={() => setSection('leaderboard')}
-          >
-            <Trophy size={15} />
-            <span>Leaderboard</span>
-          </button>
-        </div>
+        <nav className="acad-subject-list" aria-label="Campus navigation">
+          {(
+            [
+              { id: 'calendar', label: 'Calendar', Icon: CalendarIcon },
+              { id: 'support', label: 'Support & Requests', Icon: LifeBuoy },
+              { id: 'leaderboard', label: 'Leaderboard', Icon: Trophy },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const isActive = section === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={isActive ? 'true' : undefined}
+                className={`acad-subject-item campus-nav-btn${isActive ? ' is-active' : ''}`}
+                onClick={() => setSection(id)}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="campus-sidebar-active"
+                    className="acad-subject-active-pill"
+                    transition={TACTILE_SPRING}
+                  />
+                )}
+                <span className="campus-nav-content">
+                  <Icon
+                    size={16}
+                    strokeWidth={isActive ? 2 : 1.7}
+                    className="campus-nav-icon"
+                  />
+                  <span className="acad-subject-title-text">{label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
       </aside>
 
       <section className="academics-main">
@@ -402,8 +413,8 @@ export function CampusScreen({
                 transition={FLUID_SPRING}
               >
                 <header className="academics-header">
-                  <span className="home-kicker">CAMPUS / HOLIDAYS &amp; EVENTS</span>
-                  <h1 className="home-greeting">Calendar</h1>
+                  <span className="home-kicker">CALENDAR</span>
+                  <h1 className="home-greeting">Holidays &amp; Personal Events</h1>
                   <p className="home-meta">
                     View institutional holidays, weekends, and manage personal events.
                   </p>
@@ -508,9 +519,10 @@ export function CampusScreen({
                             type="button"
                             className="tt-nav-arrow pressable"
                             aria-label="Jump to today"
+                            title="Jump to today"
                             onClick={jumpToToday}
                           >
-                            <CircleDot size={13} />
+                            <Crosshair size={14} />
                           </button>
                           <button
                             type="button"
@@ -669,18 +681,25 @@ export function CampusScreen({
                     </div>
 
                     {lbPeriod === 'monthly' && (
-                      <select
-                        aria-label="Select month"
-                        className="lb-month-select"
-                        value={selectedMonthKey}
-                        onChange={(e) => setSelectedMonthKey(e.target.value)}
-                      >
-                        {monthOptions.map((m) => (
-                          <option key={m.key} value={m.key}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="lb-month-wrap">
+                        <select
+                          aria-label="Select month"
+                          className="lb-month-select"
+                          value={selectedMonthKey}
+                          onChange={(e) => setSelectedMonthKey(e.target.value)}
+                        >
+                          {monthOptions.map((m) => (
+                            <option key={m.key} value={m.key}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronsUpDown
+                          size={13}
+                          className="lb-month-chevron"
+                          aria-hidden="true"
+                        />
+                      </div>
                     )}
                   </div>
 
@@ -696,72 +715,120 @@ export function CampusScreen({
                 )}
 
                 {lbUser && (
-                  <div className="detail-table lb-self-card">
-                    <div className="detail-table-row lb-cols is-self">
-                      <span className="lb-rank">#{lbUser.rank}</span>
-                      <div className="lb-student">
-                        {lbUser.avatar ? (
-                          <img
-                            src={lbUser.avatar}
-                            alt=""
-                            className="lb-avatar"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <span className="lb-avatar lb-avatar-fallback">
-                            {getInitials(lbUser.name)}
-                          </span>
-                        )}
-                        <span className="detail-row-title">{lbUser.name}</span>
-                      </div>
-                      <span className="lb-xp">{lbUser.current_points.toLocaleString()} XP</span>
+                  <div className="lb-table-card lb-self-card">
+                    <div className="lb-table-wrap">
+                      <table className="lb-table" aria-label="Your standing">
+                        <colgroup>
+                          <col className="lb-col-rank" />
+                          <col />
+                          <col className="lb-col-xp" />
+                        </colgroup>
+                        <tbody>
+                          <tr className="is-self">
+                            <td className="lb-td-rank">#{lbUser.rank}</td>
+                            <td>
+                              <div className="lb-student">
+                                {lbUser.avatar ? (
+                                  <img
+                                    src={lbUser.avatar}
+                                    alt=""
+                                    className="lb-avatar"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <span className="lb-avatar lb-avatar-fallback">
+                                    {getInitials(lbUser.name)}
+                                  </span>
+                                )}
+                                <span className="lb-student-name">{lbUser.name}</span>
+                              </div>
+                            </td>
+                            <td className="lb-td-xp">
+                              {lbUser.current_points.toLocaleString()} XP
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 )}
 
-                <div className="detail-table">
-                  <div className="detail-table-head lb-cols">
-                    <span>RANK</span>
-                    <span>NAME</span>
-                    <span className="lb-xp-head">XP</span>
+                <section className="lb-table-card" aria-label="Leaderboard standings">
+                  <div className="lb-table-wrap">
+                    <table className="lb-table">
+                      <colgroup>
+                        <col className="lb-col-rank" />
+                        <col />
+                        <col className="lb-col-xp" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>Rank</th>
+                          <th>Student Name</th>
+                          <th className="lb-th-xp">XP</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {lbLoading && lbEntries.length === 0 ? (
+                          [1, 2, 3, 4, 5].map((n) => (
+                            <tr key={`skel-${n}`} className="lb-skeleton-row" aria-hidden="true">
+                              <td className="lb-td-rank">#{n}</td>
+                              <td>
+                                <span
+                                  className="lb-skeleton-bar"
+                                  style={{ width: `${118 + (n % 3) * 32}px` }}
+                                />
+                              </td>
+                              <td className="lb-td-xp">
+                                <span className="lb-skeleton-bar" style={{ width: 58 }} />
+                              </td>
+                            </tr>
+                          ))
+                        ) : lbEntries.length === 0 ? (
+                          <tr>
+                            <td colSpan={3} className="lb-empty-cell">
+                              No standings available for this period.
+                            </td>
+                          </tr>
+                        ) : (
+                          lbEntries.map((entry) => {
+                            const isSelf =
+                              (lbUser?.uid && entry.uid && lbUser.uid === entry.uid) ||
+                              (lbUser?.username && entry.username === lbUser.username);
+                            return (
+                              <tr
+                                key={`${entry.rank}-${entry.username}`}
+                                className={isSelf ? 'is-self' : undefined}
+                              >
+                                <td className="lb-td-rank">#{entry.rank}</td>
+                                <td>
+                                  <div className="lb-student">
+                                    {entry.avatar ? (
+                                      <img
+                                        src={entry.avatar}
+                                        alt=""
+                                        className="lb-avatar"
+                                        loading="lazy"
+                                      />
+                                    ) : (
+                                      <span className="lb-avatar lb-avatar-fallback">
+                                        {getInitials(entry.name)}
+                                      </span>
+                                    )}
+                                    <span className="lb-student-name">{entry.name}</span>
+                                  </div>
+                                </td>
+                                <td className="lb-td-xp">
+                                  {entry.current_points.toLocaleString()}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
                   </div>
-
-                  {lbLoading && lbEntries.length === 0 ? (
-                    <div className="detail-empty">Loading leaderboard...</div>
-                  ) : lbEntries.length === 0 ? (
-                    <div className="detail-empty">No standings available for this period.</div>
-                  ) : (
-                    lbEntries.map((entry) => {
-                      const isSelf =
-                        (lbUser?.uid && entry.uid && lbUser.uid === entry.uid) ||
-                        (lbUser?.username && entry.username === lbUser.username);
-                      return (
-                        <div
-                          key={`${entry.rank}-${entry.username}`}
-                          className={`detail-table-row lb-cols${isSelf ? ' is-self' : ''}`}
-                        >
-                          <span className="lb-rank">#{entry.rank}</span>
-                          <div className="lb-student">
-                            {entry.avatar ? (
-                              <img
-                                src={entry.avatar}
-                                alt=""
-                                className="lb-avatar"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <span className="lb-avatar lb-avatar-fallback">
-                                {getInitials(entry.name)}
-                              </span>
-                            )}
-                            <span className="detail-row-title">{entry.name}</span>
-                          </div>
-                          <span className="lb-xp">{entry.current_points.toLocaleString()}</span>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
+                </section>
 
                 <div ref={sentinelRef} className="lb-sentinel">
                   {lbLoadingMore && <span className="detail-count">Loading more...</span>}

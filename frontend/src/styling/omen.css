@@ -143,8 +143,15 @@ html[data-theme='moonlit'] .omen-shell {
 
 .omen-controls {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 0.55rem;
+}
+
+.omen-controls-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
 }
 
 .omen-threshold-toggle {
@@ -1073,4 +1080,31 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
     border-width: 1.5px;
     border-color: var(--om-ink);
   }
+}
+
+.omen-predict-btn {
+  width: 100%;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--om-accent-line);
+  background: var(--om-accent-soft);
+  color: var(--om-accent-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 150ms ease, filter 150ms ease;
+}
+
+.omen-predict-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.omen-predict-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

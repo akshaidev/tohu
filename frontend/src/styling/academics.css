@@ -1047,3 +1047,332 @@ html[data-theme='moonlit'] .combine-input:focus {
     border-color: var(--cm-ink);
   }
 }
+
+/* ============================================================================
+   Academics Subjects Sidebar (scoped to .acad-* so CampusScreen is unaffected)
+   Matches reference pill-nav aesthetic across Dawn & Moonlit themes
+   ============================================================================ */
+.acad-shell {
+  --sb-border: rgba(139, 114, 70, 0.2);
+  --sb-ink: #212e22;
+  --sb-ink-secondary: #4a5746;
+  --sb-ink-tertiary: #726d58;
+  --sb-hover: rgba(98, 119, 90, 0.08);
+  --sb-pill-bg: rgba(252, 248, 240, 0.92);
+  --sb-pill-border: rgba(139, 114, 70, 0.28);
+  --sb-pill-shadow:
+    0 3px 12px -6px rgba(45, 52, 36, 0.22),
+    inset 0 1px 0 rgba(255, 253, 246, 0.95);
+  --sb-accent: #3a5236;
+  --sb-accent-soft: rgba(98, 119, 90, 0.14);
+  --sb-accent-line: rgba(74, 94, 66, 0.36);
+  --sb-popover-bg: rgba(252, 248, 240, 0.94);
+  --sb-popover-shadow:
+    0 20px 44px -18px rgba(45, 52, 36, 0.28),
+    inset 0 1px 0 rgba(255, 253, 246, 0.95);
+
+  grid-template-columns: 268px minmax(0, 1fr);
+}
+
+html[data-theme='moonlit'] .acad-shell {
+  --sb-border: var(--hairline);
+  --sb-ink: var(--ink);
+  --sb-ink-secondary: var(--ink-secondary);
+  --sb-ink-tertiary: var(--ink-tertiary);
+  --sb-hover: rgba(142, 220, 245, 0.06);
+  --sb-pill-bg: rgba(21, 30, 46, 0.86);
+  --sb-pill-border: rgba(142, 220, 245, 0.28);
+  --sb-pill-shadow:
+    0 8px 20px -10px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(237, 242, 247, 0.12);
+  --sb-accent: var(--accent);
+  --sb-accent-soft: var(--accent-soft);
+  --sb-accent-line: var(--accent-line);
+  --sb-popover-bg: rgba(15, 22, 35, 0.94);
+  --sb-popover-shadow:
+    0 24px 48px -18px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(237, 242, 247, 0.1);
+}
+
+.acad-sidebar {
+  border-right: 1px solid var(--sb-border);
+  background-color: transparent;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.acad-sidebar-head {
+  padding: 1.35rem 1.2rem 1rem;
+  border-bottom: 1px solid var(--sb-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+.acad-sidebar-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.acad-sidebar-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--sb-ink);
+}
+
+.acad-sidebar-count {
+  font-size: 0.77rem;
+  color: var(--sb-ink-tertiary);
+}
+
+.acad-subject-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.9rem 0.75rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.acad-subject-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 999px;
+  color: var(--sb-ink-secondary);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.acad-subject-item.is-combined {
+  border-radius: 1.15rem;
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.acad-subject-item:hover:not(.is-active) {
+  background-color: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.acad-subject-item.is-active {
+  color: var(--sb-ink);
+}
+
+.acad-subject-active-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--sb-pill-bg);
+  border: 1px solid var(--sb-pill-border);
+  box-shadow: var(--sb-pill-shadow);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.acad-icon-trigger {
+  position: relative;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.acad-icon-trigger:hover,
+.acad-icon-trigger.is-open {
+  background-color: var(--sb-accent-soft);
+  color: var(--sb-accent);
+}
+
+.acad-subject-select {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.acad-subject-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.acad-subject-title-text {
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.25;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acad-subject-item.is-active .acad-subject-title-text {
+  font-weight: 600;
+}
+
+.acad-subject-pct {
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--sb-ink-tertiary);
+  flex-shrink: 0;
+}
+
+.acad-subject-item.is-active .acad-subject-pct {
+  color: var(--sb-accent);
+}
+
+.acad-subject-sub {
+  font-size: 0.72rem;
+  color: var(--sb-ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.acad-icon-popover {
+  position: fixed;
+  z-index: 80;
+  width: 212px;
+  padding: 10px;
+  border-radius: 1rem;
+  border: 1px solid var(--sb-pill-border);
+  background: var(--sb-popover-bg);
+  box-shadow: var(--sb-popover-shadow);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.acad-icon-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.acad-icon-popover-label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sb-ink-tertiary);
+}
+
+.acad-icon-reset-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--sb-accent);
+  cursor: pointer;
+}
+
+.acad-icon-reset-btn:hover {
+  text-decoration: underline;
+}
+
+.acad-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.acad-icon-option {
+  height: 38px;
+  border-radius: 0.68rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sb-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.acad-icon-option:hover {
+  background-color: var(--sb-hover);
+  color: var(--sb-ink);
+}
+
+.acad-icon-option.is-selected {
+  background-color: var(--sb-accent-soft);
+  border-color: var(--sb-accent-line);
+  color: var(--sb-accent);
+}
+
+@media (max-width: 720px) {
+  .acad-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .acad-sidebar {
+    border-right: none;
+    border-bottom: 1px solid var(--sb-border);
+  }
+
+  .acad-sidebar-head {
+    padding: 0.9rem 1rem 0.75rem;
+  }
+
+  .acad-subject-list {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0.65rem 1rem 0.85rem;
+  }
+
+  .acad-subject-item {
+    flex-shrink: 0;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .acad-subject-active-pill,
+  .acad-icon-popover {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .acad-subject-active-pill,
+  .acad-icon-popover {
+    border-width: 1.5px;
+    border-color: var(--sb-ink);
+  }
+}

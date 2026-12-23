@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -36,6 +36,14 @@ import {
   saveCombinations,
   type SubjectCombination,
 } from '../services/combinations';
+import {
+  SUBJECT_ICON_OPTIONS,
+  getDefaultSubjectIconKey,
+  getSubjectIconComponent,
+  readSubjectIcons,
+  saveSubjectIcons,
+  type SubjectIconKey,
+} from '../services/subjectIcons';
 import type { DegreeBatch } from '../services/semester';
 import type { AuthSession } from '../services/session';
 
@@ -314,9 +322,23 @@ export function AcademicsScreen({
   const [tabRetryKey, setTabRetryKey] = useState(0);
   const [failedAsset, setFailedAsset] = useState<LectureAsset | null>(null);
 
+  const [iconOverrides, setIconOverrides] = useState<Record<string, SubjectIconKey>>(() =>
+    activeBatch ? readSubjectIcons(activeBatch.hash) : {}
+  );
+  const [iconPicker, setIconPicker] = useState<{
+    itemId: string;
+    name: string;
+    top: number;
+    left: number;
+    hasOverride: boolean;
+  } | null>(null);
+  const iconPopoverRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const loaded = activeBatch ? readCombinations(activeBatch.hash) : [];
     setCombinations(loaded);
+    setIconOverrides(activeBatch ? readSubjectIcons(activeBatch.hash) : {});
+    setIconPicker(null);
     const items = buildDisplaySubjects(activeBatch?.subjects ?? [], loaded);
     setSelectedItemId(items[0]?.id ?? null);
     setSelectedLecture(null);
@@ -354,6 +376,55 @@ export function AcademicsScreen({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [combineOpen]);
+
+  useEffect(() => {
+    if (!iconPicker) return;
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target as HTMLElement | null;
+      if (
+        iconPopoverRef.current &&
+        target &&
+        !iconPopoverRef.current.contains(target) &&
+        !target.closest('.acad-icon-trigger')
+      ) {
+        setIconPicker(null);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setIconPicker(null);
+    }
+    function handleClose() {
+      setIconPicker(null);
+    }
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleClose);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleClose);
+    };
+  }, [iconPicker]);
+
+  function handleSelectSubjectIcon(itemId: string, key: SubjectIconKey) {
+    setIconOverrides((prev) => {
+      const next = { ...prev, [itemId]: key };
+      if (activeBatch) saveSubjectIcons(activeBatch.hash, next);
+      return next;
+    });
+    setIconPicker(null);
+  }
+
+  function handleResetSubjectIcon(itemId: string) {
+    setIconOverrides((prev) => {
+      if (!(itemId in prev)) return prev;
+      const next = { ...prev };
+      delete next[itemId];
+      if (activeBatch) saveSubjectIcons(activeBatch.hash, next);
+      return next;
+    });
+    setIconPicker(null);
+  }
 
   useEffect(() => {
     if (!activeBatch) return;
@@ -736,12 +807,12 @@ export function AcademicsScreen({
   }, [contests, selectedItem, contestFilter]);
 
   return (
-    <main className="academics-shell">
-      <aside className="academics-sidebar" aria-label="Subjects">
-        <div className="academics-sidebar-head">
-          <div className="academics-sidebar-copy">
-            <span className="academics-sidebar-title">Subjects</span>
-            <span className="academics-sidebar-count">
+    <main className="academics-shell acad-shell">
+      <aside className="acad-sidebar" aria-label="Subjects">
+        <div className="acad-sidebar-head">
+          <div className="acad-sidebar-copy">
+            <span className="acad-sidebar-title">Subjects</span>
+            <span className="acad-sidebar-count">
               {displaySubjects.length} {combinations.length > 0 ? 'groups' : 'enrolled'}
             </span>
           </div>
@@ -757,37 +828,136 @@ export function AcademicsScreen({
           )}
         </div>
 
-        <div className="academics-subject-list">
+        <nav
+          className="acad-subject-list"
+          aria-label="Enrolled subjects"
+          onScroll={() => {
+            if (iconPicker) setIconPicker(null);
+          }}
+        >
           {displaySubjects.map((item) => {
             const isSelected = item.id === selectedItem?.id;
             const itemStats = lectures ? attendanceByDisplayId.get(item.id) : null;
+            const defaultIconKey = getDefaultSubjectIconKey(item.name, item.isCombined);
+            const hasOverride = item.id in iconOverrides;
+            const resolvedIconKey = iconOverrides[item.id] ?? defaultIconKey;
+            const SubjectIcon = getSubjectIconComponent(resolvedIconKey);
+            const isPickerOpen = iconPicker?.itemId === item.id;
+
             return (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                className={`academics-subject-btn${isSelected ? ' is-active' : ''}`}
-                onClick={() => setSelectedItemId(item.id)}
+                className={`acad-subject-item${isSelected ? ' is-active' : ''}${item.isCombined ? ' is-combined' : ''}`}
               >
-                <div className="academics-subject-row">
-                  <span className="academics-subject-name">
-                    {item.isCombined && (
-                      <span className="academics-combined-dot" aria-hidden="true" />
-                    )}
-                    <span className="academics-subject-title-text">{item.name}</span>
-                  </span>
-                  {itemStats && (
-                    <span className="academics-subject-pct">
-                      {itemStats.pct !== null ? `${Math.round(itemStats.pct)}%` : '—'}
-                    </span>
-                  )}
-                </div>
-                {item.isCombined && (
-                  <span className="academics-subject-sub">{item.fullName}</span>
+                {isSelected && (
+                  <motion.span
+                    layoutId="academics-sidebar-active"
+                    className="acad-subject-active-pill"
+                    transition={TACTILE_SPRING}
+                  />
                 )}
-              </button>
+                <button
+                  type="button"
+                  className={`acad-icon-trigger${isPickerOpen ? ' is-open' : ''}`}
+                  aria-label={`Change icon for ${item.name}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={isPickerOpen}
+                  title="Change icon"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isPickerOpen) {
+                      setIconPicker(null);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const top = Math.max(12, Math.min(rect.top - 8, window.innerHeight - 236));
+                    const left = Math.max(12, Math.min(rect.right + 12, window.innerWidth - 236));
+                    setIconPicker({
+                      itemId: item.id,
+                      name: item.name,
+                      top,
+                      left,
+                      hasOverride,
+                    });
+                  }}
+                >
+                  <SubjectIcon size={16} strokeWidth={isSelected ? 2 : 1.7} />
+                </button>
+
+                <button
+                  type="button"
+                  className="acad-subject-select"
+                  aria-current={isSelected ? 'true' : undefined}
+                  onClick={() => setSelectedItemId(item.id)}
+                >
+                  <div className="acad-subject-row">
+                    <span className="acad-subject-title-text">{item.name}</span>
+                    {itemStats && (
+                      <span className="acad-subject-pct">
+                        {itemStats.pct !== null ? `${Math.round(itemStats.pct)}%` : '—'}
+                      </span>
+                    )}
+                  </div>
+                  {item.isCombined && (
+                    <span className="acad-subject-sub">{item.fullName}</span>
+                  )}
+                </button>
+              </div>
             );
           })}
-        </div>
+        </nav>
+
+        <AnimatePresence>
+          {iconPicker && (
+            <motion.div
+              ref={iconPopoverRef}
+              role="dialog"
+              aria-label={`Choose icon for ${iconPicker.name}`}
+              className="acad-icon-popover"
+              style={{ top: iconPicker.top, left: iconPicker.left }}
+              initial={{ opacity: 0, scale: 0.95, x: -4 }}
+              animate={{ opacity: 1, scale: 1, x: 0 }}
+              exit={{ opacity: 0, scale: 0.95, x: -4 }}
+              transition={TACTILE_SPRING}
+            >
+              <div className="acad-icon-popover-head">
+                <span className="acad-icon-popover-label">Icon</span>
+                {iconPicker.hasOverride && (
+                  <button
+                    type="button"
+                    className="acad-icon-reset-btn"
+                    onClick={() => handleResetSubjectIcon(iconPicker.itemId)}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <div className="acad-icon-grid">
+                {SUBJECT_ICON_OPTIONS.map(({ key, label, Icon }) => {
+                  const currentItem = displaySubjects.find((s) => s.id === iconPicker.itemId);
+                  const activeKey = currentItem
+                    ? iconOverrides[currentItem.id] ??
+                      getDefaultSubjectIconKey(currentItem.name, currentItem.isCombined)
+                    : null;
+                  const isCurrent = key === activeKey;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`acad-icon-option pressable${isCurrent ? ' is-selected' : ''}`}
+                      title={label}
+                      aria-label={label}
+                      aria-pressed={isCurrent}
+                      onClick={() => handleSelectSubjectIcon(iconPicker.itemId, key)}
+                    >
+                      <Icon size={16} strokeWidth={1.8} />
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </aside>
 
       <section className="academics-main">
