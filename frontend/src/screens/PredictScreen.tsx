@@ -153,6 +153,8 @@ export function PredictScreen({
   );
 
   const [step, setStep] = useState<PredictStep>('loading');
+  const [stepHistory, setStepHistory] = useState<PredictStep[]>([]);
+  const previousStep = stepHistory.length > 0 ? stepHistory[stepHistory.length - 1] : null;
   const [manifest, setManifest] = useState<Record<string, unknown> | null>(readCachedManifest);
   const [sheetPayload, setSheetPayload] = useState<SheetTimetablePayload | null>(null);
   const [sheetBatch, setSheetBatch] = useState<string | null>(() =>
@@ -219,6 +221,7 @@ export function PredictScreen({
   useEffect(() => {
     let cancelled = false;
     setStep('loading');
+    setStepHistory([]);
 
     const loadAll = async () => {
       let latestManifest = readCachedManifest();
@@ -262,13 +265,17 @@ export function PredictScreen({
         }
 
         if (verified && hasSavedClasses) {
+          setStepHistory([]);
           setStep('predict');
         } else {
+          setStepHistory([]);
           setStep('verify-sheet');
         }
       } else if (hasSavedClasses) {
+        setStepHistory([]);
         setStep('predict');
       } else {
+        setStepHistory([]);
         setStep('edit-schedule');
       }
     };
@@ -279,6 +286,27 @@ export function PredictScreen({
     };
   }, [activeBatch.hash, sheetCampus, sem, buildInitialMappings]);
 
+  const goToStep = useCallback(
+    (next: PredictStep) => {
+      setStepHistory((prev) => {
+        if (step === 'loading' || step === next) return prev;
+        if (prev.length > 0 && prev[prev.length - 1] === next) return prev.slice(0, -1);
+        return [...prev, step];
+      });
+      setStep(next);
+    },
+    [step]
+  );
+
+  const goBackStep = useCallback(() => {
+    if (previousStep) {
+      setStepHistory((prev) => prev.slice(0, -1));
+      setStep(previousStep);
+    } else {
+      onClose();
+    }
+  }, [previousStep, onClose]);
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -287,6 +315,8 @@ export function PredictScreen({
         } else if (rangeStart) {
           setRangeStart(null);
           setHoveredDate(null);
+        } else if (step !== 'loading' && previousStep) {
+          goBackStep();
         } else {
           onClose();
         }
@@ -294,7 +324,7 @@ export function PredictScreen({
     }
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [activeCustomDate, rangeStart, onClose]);
+  }, [activeCustomDate, rangeStart, step, previousStep, goBackStep, onClose]);
 
   useEffect(() => {
     return () => {
@@ -513,6 +543,7 @@ export function PredictScreen({
     saveWeeklySchedule(activeBatch.hash, generated);
     markScheduleVerified(activeBatch.hash);
     setWeeklySchedule(generated);
+    setStepHistory([]);
     setStep('predict');
   }
 
@@ -533,6 +564,7 @@ export function PredictScreen({
   function handleSaveManualSchedule() {
     saveWeeklySchedule(activeBatch.hash, weeklySchedule);
     markScheduleVerified(activeBatch.hash);
+    setStepHistory([]);
     setStep('predict');
   }
 
@@ -742,10 +774,20 @@ export function PredictScreen({
           <button
             type="button"
             className="predict-back-btn pressable"
-            onClick={onClose}
+            onClick={step !== 'loading' && previousStep ? goBackStep : onClose}
           >
             <ArrowLeft size={14} />
-            <span>Omen</span>
+            <span>
+              {step !== 'loading' && previousStep
+                ? previousStep === 'predict'
+                  ? 'Predict'
+                  : previousStep === 'edit-schedule'
+                    ? 'Schedule'
+                    : previousStep === 'verify-sheet'
+                      ? 'Mappings'
+                      : 'Omen'
+                : 'Omen'}
+            </span>
           </button>
           <span className="predict-topbar-title">Predict</span>
           <span className="predict-cutoff-pill">{threshold}% target</span>
@@ -897,7 +939,7 @@ export function PredictScreen({
                     <button
                       type="button"
                       className="predict-ghost-btn pressable"
-                      onClick={() => setStep('edit-schedule')}
+                      onClick={() => goToStep('edit-schedule')}
                     >
                       Set manually
                     </button>
@@ -1020,7 +1062,7 @@ export function PredictScreen({
                       <button
                         type="button"
                         className="predict-ghost-btn pressable"
-                        onClick={() => setStep('verify-sheet')}
+                        onClick={() => goToStep('verify-sheet')}
                       >
                         Import from sheet
                       </button>
@@ -1491,7 +1533,7 @@ export function PredictScreen({
               <button
                 type="button"
                 className="predict-ghost-btn pressable"
-                onClick={() => setStep('edit-schedule')}
+                onClick={() => goToStep('edit-schedule')}
               >
                 <SlidersHorizontal size={13} />
                 <span>Edit Schedule ({totalWeeklyCount}/wk)</span>
@@ -1512,7 +1554,7 @@ export function PredictScreen({
                         )
                       );
                     }
-                    setStep('verify-sheet');
+                    goToStep('verify-sheet');
                   }}
                 >
                   <CalendarIcon size={13} />
@@ -1556,14 +1598,24 @@ export function PredictScreen({
                     {activeDayPeriods.length === 1 ? 'class' : 'classes'} scheduled
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="predict-close-btn pressable"
-                  aria-label="Close day customizer"
-                  onClick={() => setActiveCustomDate(null)}
-                >
-                  <X size={14} />
-                </button>
+                <div className="predict-modal-head-actions">
+                  <button
+                    type="button"
+                    className="predict-modal-back-btn pressable"
+                    onClick={() => setActiveCustomDate(null)}
+                  >
+                    <ArrowLeft size={12} />
+                    <span>Back</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="predict-close-btn pressable"
+                    aria-label="Close day customizer"
+                    onClick={() => setActiveCustomDate(null)}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
               </div>
 
               {activeDayPeriods.length > 1 && (

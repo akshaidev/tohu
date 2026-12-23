@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import Hls from 'hls.js';
 import {
   AlertTriangle,
+  ArrowLeft,
   ExternalLink,
   Loader2,
   Maximize,
@@ -1092,6 +1093,14 @@ export function LectureVideoSection({
                       <span className="lecture-theater-hint" aria-hidden="true">
                         Space · ←/→ · F
                       </span>
+                      <button
+                        type="button"
+                        className="lecture-theater-portal-btn pressable"
+                        onClick={closeTheater}
+                      >
+                        <ArrowLeft size={12} />
+                        <span>Back</span>
+                      </button>
                       <button
                         type="button"
                         className="lecture-theater-portal-btn pressable"

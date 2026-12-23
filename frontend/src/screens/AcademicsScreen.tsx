@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Download,
@@ -929,7 +930,18 @@ export function AcademicsScreen({
               transition={TACTILE_SPRING}
             >
               <div className="acad-icon-popover-head">
-                <span className="acad-icon-popover-label">Icon</span>
+                <div className="acad-icon-popover-left">
+                  <button
+                    type="button"
+                    className="acad-icon-back-btn pressable"
+                    aria-label="Close icon picker"
+                    onClick={() => setIconPicker(null)}
+                  >
+                    <ArrowLeft size={11} />
+                    <span>Back</span>
+                  </button>
+                  <span className="acad-icon-popover-label">Icon</span>
+                </div>
                 {iconPicker.hasOverride && (
                   <button
                     type="button"
@@ -1155,9 +1167,19 @@ export function AcademicsScreen({
                           transition={TACTILE_SPRING}
                         >
                           <div className="lecture-inspector-top">
-                            <span className="home-card-tag">
-                              {selectedLecture.course.short_display_name || selectedItem.name}
-                            </span>
+                            <div className="lecture-inspector-top-left">
+                              <button
+                                type="button"
+                                className="inspector-back-btn pressable"
+                                onClick={() => setSelectedLecture(null)}
+                              >
+                                <ArrowLeft size={12} />
+                                <span>Back</span>
+                              </button>
+                              <span className="home-card-tag">
+                                {selectedLecture.course.short_display_name || selectedItem.name}
+                              </span>
+                            </div>
                             <button
                               type="button"
                               className="icon-btn"
@@ -1642,14 +1664,24 @@ export function AcademicsScreen({
                     Merge theory and lab courses into one quiet view.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="combine-close-btn pressable"
-                  aria-label="Close combine subjects dialog"
-                  onClick={() => setCombineOpen(false)}
-                >
-                  <X size={15} />
-                </button>
+                <div className="combine-head-actions">
+                  <button
+                    type="button"
+                    className="combine-back-btn pressable"
+                    onClick={() => setCombineOpen(false)}
+                  >
+                    <ArrowLeft size={12} />
+                    <span>Back</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="combine-close-btn pressable"
+                    aria-label="Close combine subjects dialog"
+                    onClick={() => setCombineOpen(false)}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
               </div>
 
               <div className="combine-body">

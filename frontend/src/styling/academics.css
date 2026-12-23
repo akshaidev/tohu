@@ -683,6 +683,36 @@ html[data-theme='moonlit'] .combine-backdrop {
   margin: 2px 0 0;
 }
 
+.combine-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.combine-back-btn {
+  height: 30px;
+  padding: 0 11px 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--cm-border);
+  background: var(--cm-surface-input);
+  color: var(--cm-ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.combine-back-btn:hover {
+  color: var(--cm-ink);
+  background: var(--cm-accent-soft);
+  border-color: var(--cm-accent-line);
+}
+
 .combine-close-btn {
   width: 32px;
   height: 32px;
@@ -1280,7 +1310,37 @@ html[data-theme='moonlit'] .acad-shell {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   padding: 0 2px;
+}
+
+.acad-icon-popover-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.acad-icon-back-btn {
+  height: 22px;
+  padding: 0 7px 0 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--sb-pill-border);
+  background: transparent;
+  color: var(--sb-ink-secondary);
+  font-size: 0.68rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.acad-icon-back-btn:hover {
+  color: var(--sb-ink);
+  background: var(--sb-hover);
+  border-color: var(--sb-accent-line);
 }
 
 .acad-icon-popover-label {

@@ -585,6 +585,35 @@ html[data-theme='moonlit'] .qz-modal-backdrop {
   gap: 0.8rem;
 }
 
+.qz-modal-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: -0.15rem;
+}
+
+.qz-modal-back-btn {
+  height: 28px;
+  padding: 0 10px 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--pr-border);
+  background: var(--pr-surface-input);
+  color: var(--pr-ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.qz-modal-back-btn:hover:not(:disabled) {
+  color: var(--pr-ink);
+  background: var(--pr-accent-soft);
+  border-color: var(--pr-accent-line);
+}
+
 .qz-modal-title {
   margin: 0;
   font-family: var(--font-display);

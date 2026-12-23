@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowLeft,
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
@@ -974,14 +975,24 @@ export function CampusScreen({
                     Mark an exam, personal leave, or reminder on your calendar.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Close add event dialog"
-                  onClick={() => setModalOpen(false)}
-                >
-                  <X size={15} />
-                </button>
+                <div className="combine-head-actions">
+                  <button
+                    type="button"
+                    className="combine-back-btn pressable"
+                    onClick={() => setModalOpen(false)}
+                  >
+                    <ArrowLeft size={12} />
+                    <span>Back</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Close add event dialog"
+                    onClick={() => setModalOpen(false)}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
               </div>
 
               <div className="field-stack">

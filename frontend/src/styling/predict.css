@@ -1453,6 +1453,35 @@ html[data-theme='moonlit'] .predict-day-tab-indicator {
   gap: 1rem;
 }
 
+.predict-modal-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.predict-modal-back-btn {
+  height: 30px;
+  padding: 0 10px 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--pr-border);
+  background: var(--pr-surface-input);
+  color: var(--pr-ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.predict-modal-back-btn:hover {
+  color: var(--pr-ink);
+  background: var(--pr-accent-soft);
+  border-color: var(--pr-accent-line);
+}
+
 .predict-modal-title {
   margin: 0;
   font-family: var(--font-display);

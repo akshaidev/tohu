@@ -801,6 +801,36 @@ html[data-theme='moonlit'] .home-error-retry:hover:not(:disabled) {
   gap: 0.75rem;
 }
 
+.lecture-inspector-top-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.inspector-back-btn {
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline);
+  background: var(--bg-subtle, var(--bg-elevated));
+  color: var(--ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.inspector-back-btn:hover {
+  color: var(--ink);
+  background: var(--bg-hover);
+  border-color: var(--hairline-strong, var(--hairline));
+}
+
 .lecture-inspector-title {
   font-family: var(--font-display);
   font-size: 1.25rem;
@@ -2501,6 +2531,30 @@ html[data-theme='moonlit'] .tt-source-indicator {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.tt-batch-back-btn {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 11px 0 8px;
+  margin-bottom: 0.45rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--tt-border);
+  background: transparent;
+  color: var(--tt-ink-secondary);
+  font-size: 0.74rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.tt-batch-back-btn:hover {
+  color: var(--tt-ink);
+  background: var(--tt-accent-soft);
+  border-color: var(--tt-accent-line);
 }
 
 .tt-batch-prompt-title {

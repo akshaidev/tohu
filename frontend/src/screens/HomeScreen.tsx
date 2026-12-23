@@ -1333,6 +1333,16 @@ export function HomeScreen({
                           onMouseLeave={handleTtCardPointerLeave}
                         >
                           <div className="tt-batch-prompt-head">
+                            {selectedSheetBatch && (
+                              <button
+                                type="button"
+                                className="tt-batch-back-btn pressable"
+                                onClick={() => setPickingSheetBatch(false)}
+                              >
+                                <ArrowLeft size={12} />
+                                <span>Back to timetable</span>
+                              </button>
+                            )}
                             <span className="tt-kicker">SECTION</span>
                             <h3 className="tt-batch-prompt-title">Choose your batch</h3>
                             <p className="tt-batch-prompt-sub">
@@ -1563,9 +1573,19 @@ export function HomeScreen({
                       transition={TACTILE_SPRING}
                     >
                       <div className="lecture-inspector-top">
-                        <span className="home-card-tag">
-                          {selectedLecture.course.short_display_name || selectedLecture.course.title}
-                        </span>
+                        <div className="lecture-inspector-top-left">
+                          <button
+                            type="button"
+                            className="inspector-back-btn pressable"
+                            onClick={() => setSelectedLecture(null)}
+                          >
+                            <ArrowLeft size={12} />
+                            <span>Back</span>
+                          </button>
+                          <span className="home-card-tag">
+                            {selectedLecture.course.short_display_name || selectedLecture.course.title}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           className="icon-btn"

@@ -954,6 +954,17 @@ export function QuizOverlay({
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={TACTILE_SPRING}
             >
+              <div className="qz-modal-top">
+                <button
+                  type="button"
+                  className="qz-modal-back-btn pressable"
+                  disabled={submitting}
+                  onClick={() => setConfirmOpen(false)}
+                >
+                  <ArrowLeft size={12} />
+                  <span>Back to quiz</span>
+                </button>
+              </div>
               <span className="aq-kicker">CONFIRM SUBMISSION</span>
               <h2 className="qz-modal-title">Submit this quiz?</h2>
               <p className="qz-modal-desc">
