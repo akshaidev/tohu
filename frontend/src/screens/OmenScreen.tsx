@@ -4,11 +4,13 @@ import {
   ArrowRight,
   Calendar as CalendarIcon,
   ChevronDown,
+  History,
   Minus,
   Plus,
   RefreshCw,
   RotateCcw,
 } from 'lucide-react';
+import { HistoryScreen } from './HistoryScreen';
 import { PredictScreen } from './PredictScreen';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import { ErrorBanner } from '../components/ErrorBanner';
@@ -205,6 +207,7 @@ export function OmenScreen({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [simMap, setSimMap] = useState<Record<string, SimDelta>>({});
   const [predictOpen, setPredictOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const combinations = useMemo(
     () => (activeBatch ? readCombinations(activeBatch.hash) : []),
@@ -382,15 +385,26 @@ export function OmenScreen({
 
             <div className="omen-controls">
               <div className="omen-controls-stack">
-                <button
-                  type="button"
-                  className="omen-predict-btn pressable"
-                  disabled={!activeBatch}
-                  onClick={() => setPredictOpen(true)}
-                >
-                  <CalendarIcon size={14} />
-                  <span>Predict</span>
-                </button>
+                <div className="omen-action-row">
+                  <button
+                    type="button"
+                    className="omen-predict-btn pressable"
+                    disabled={!activeBatch}
+                    onClick={() => setPredictOpen(true)}
+                  >
+                    <CalendarIcon size={14} />
+                    <span>Predict</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="omen-history-btn pressable"
+                    disabled={!activeBatch}
+                    onClick={() => setHistoryOpen(true)}
+                  >
+                    <History size={14} />
+                    <span>History</span>
+                  </button>
+                </div>
 
                 <div
                   className="omen-threshold-toggle"
@@ -840,6 +854,18 @@ export function OmenScreen({
             displaySubjects={displaySubjects}
             statsMap={statsMap}
             onClose={() => setPredictOpen(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {historyOpen && activeBatch && (
+          <HistoryScreen
+            session={session}
+            activeBatch={activeBatch}
+            displaySubjects={displaySubjects}
+            onClose={() => setHistoryOpen(false)}
+            onSessionExpired={onSessionExpired}
           />
         )}
       </AnimatePresence>
