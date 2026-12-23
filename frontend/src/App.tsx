@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { WindowBar, type NavTab } from './components/WindowBar';
+import { PortalAtmosphere } from './components/PortalAtmosphere';
 import { ThemeTransition, type TransitionOrigin } from './components/ThemeTransition';
 import { LoginScreen } from './screens/LoginScreen';
 import { HomeScreen } from './screens/HomeScreen';
@@ -157,7 +158,8 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="app-root">
+      <div className={session ? 'app-root portal-mode' : 'app-root'}>
+        {session && <PortalAtmosphere theme={theme} />}
         <WindowBar
           session={session}
           activeTab={activeTab}

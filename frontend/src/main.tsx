@@ -6,6 +6,7 @@ import './styling/login.css';
 import './styling/home.css';
 import './styling/academics.css';
 import './styling/campus.css';
+import './styling/portalAtmosphere.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

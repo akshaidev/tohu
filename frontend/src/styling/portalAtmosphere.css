@@ -1,0 +1,170 @@
+/* Fixed Full-Bleed Portal Atmosphere Layers (imported from exp/) */
+.portal-atmosphere {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.portal-atmo-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.portal-atmo-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.portal-garden-sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 75% 65% at 14% 12%, rgba(255, 249, 226, 0.94) 0%, rgba(242, 234, 212, 0.48) 46%, transparent 76%),
+    radial-gradient(ellipse 68% 60% at 88% 86%, rgba(164, 178, 146, 0.34) 0%, transparent 68%),
+    linear-gradient(156deg, #f6f0e3 0%, #ebe3d0 52%, #ded8bf 100%);
+}
+
+.portal-garden-sunbloom {
+  position: absolute;
+  top: -120px;
+  left: -90px;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(252, 239, 198, 0.58) 0%, rgba(226, 204, 148, 0.14) 48%, transparent 74%);
+  animation: portalAtmoBreathe 9s ease-in-out infinite alternate;
+}
+
+.portal-garden-sunbeams {
+  position: absolute;
+  inset: -10%;
+  transform-origin: 12% 8%;
+}
+
+.portal-sunbeam {
+  position: absolute;
+  top: -8%;
+  height: 130%;
+  background: linear-gradient(180deg, rgba(255, 246, 212, 0.28) 0%, rgba(244, 232, 192, 0.06) 54%, transparent 86%);
+  transform-origin: top center;
+  filter: blur(20px);
+}
+
+.portal-sunbeam--1 { left: 10%; width: 15vw; transform: rotate(-22deg); }
+.portal-sunbeam--2 { left: 30%; width: 11vw; opacity: 0.68; transform: rotate(-16deg); }
+.portal-sunbeam--3 { left: 50%; width: 9vw; opacity: 0.46; transform: rotate(-11deg); }
+
+.portal-midnight-sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 68% 58% at 72% 14%, rgba(142, 220, 245, 0.09) 0%, transparent 66%),
+    radial-gradient(ellipse 56% 52% at 22% 84%, rgba(21, 30, 46, 0.72) 0%, transparent 68%),
+    linear-gradient(170deg, #090e16 0%, #0d1420 52%, #090e16 100%);
+}
+
+.portal-branch {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.portal-branch--tl {
+  top: -12px;
+  left: -18px;
+  width: clamp(190px, 24vw, 320px);
+}
+
+.portal-branch--br {
+  right: -18px;
+  bottom: -18px;
+  width: clamp(190px, 23vw, 310px);
+}
+
+.portal-etch-stars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.portal-etch-moon {
+  position: absolute;
+  top: 72px;
+  right: 2.5%;
+  width: clamp(104px, 11vw, 152px);
+  height: auto;
+  z-index: 1;
+  opacity: 0.7;
+  animation: portalAtmoBreathe 10s ease-in-out infinite alternate;
+}
+
+.portal-etch-sun {
+  position: absolute;
+  top: 56px;
+  right: 1.5%;
+  width: clamp(168px, 16.5vw, 232px);
+  height: auto;
+  z-index: 1;
+  opacity: 0.88;
+  animation: portalAtmoBreathe 10s ease-in-out infinite alternate;
+}
+
+.portal-sun-flames {
+  animation: sunSlowSpin 420s linear infinite;
+}
+
+.portal-horizon-hills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: clamp(120px, 20vh, 190px);
+  width: 100%;
+  z-index: 1;
+}
+
+/* Keep primary interfaces transparent above the living backdrop */
+.portal-mode .portal-mobile-nav {
+  position: relative;
+  z-index: 30;
+  background-color: transparent;
+}
+
+.portal-mode .home-shell,
+.portal-mode .academics-shell {
+  position: relative;
+  z-index: 2;
+  background-color: transparent;
+}
+
+.portal-mode .academics-sidebar {
+  background-color: transparent;
+}
+
+@keyframes portalAtmoBreathe {
+  0% { transform: scale(1) translateY(0); }
+  100% { transform: scale(1.04) translateY(-4px); }
+}
+
+@keyframes sunSlowSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-garden-sunbloom,
+  .portal-etch-moon,
+  .portal-etch-sun,
+  .portal-sun-flames {
+    animation: none !important;
+  }
+}
