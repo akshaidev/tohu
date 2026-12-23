@@ -6,7 +6,7 @@
   --om-surface: rgba(250, 246, 236, 0.78);
   --om-surface-solid: #faf6ec;
   --om-surface-subtle: rgba(226, 218, 198, 0.52);
-  --om-surface-input: rgba(244, 238, 224, 0.74);
+  --om-surface-input: rgba(244, 238, 224, 0.72);
   --om-ink: #212e22;
   --om-ink-secondary: #4a5746;
   --om-ink-tertiary: #726d58;
@@ -23,17 +23,20 @@
   --om-top-specular: rgba(255, 252, 244, 0.86);
   --om-rail-merit: linear-gradient(90deg, #4a5e42, #a98648);
   --om-rail-need: linear-gradient(90deg, #9a453e, #b85d4d);
+  --om-odo-start: #4a5e42;
+  --om-odo-mid: #7d7946;
+  --om-odo-end: #a98648;
+  --om-odo-track: rgba(98, 119, 90, 0.16);
+  --om-odo-tick: rgba(98, 119, 90, 0.36);
+  --om-odo-knob-merit: #4a5e42;
+  --om-need-start: #9a453e;
+  --om-need-end: #c26554;
   --om-need-ink: #82312c;
   --om-need-bg: rgba(145, 58, 52, 0.1);
   --om-need-border: rgba(145, 58, 52, 0.24);
   --om-merit-ink: #2f5236;
   --om-merit-bg: rgba(74, 112, 74, 0.11);
   --om-merit-border: rgba(74, 112, 74, 0.26);
-  --om-cta-bg: linear-gradient(155deg, #324a34 0%, #243626 100%);
-  --om-cta-ink: #f7f1e3;
-  --om-cta-shadow:
-    0 10px 24px -10px rgba(34, 52, 36, 0.4),
-    inset 0 1px 0 rgba(235, 215, 174, 0.22);
   --om-card-shadow:
     0 18px 42px -26px rgba(45, 52, 36, 0.22),
     inset 0 1px 0 rgba(255, 252, 244, 0.82);
@@ -43,7 +46,7 @@ html[data-theme='moonlit'] .omen-shell {
   --om-surface: rgba(15, 22, 35, 0.78);
   --om-surface-solid: var(--bg-elevated);
   --om-surface-subtle: rgba(21, 30, 46, 0.72);
-  --om-surface-input: rgba(9, 14, 22, 0.72);
+  --om-surface-input: rgba(9, 14, 22, 0.68);
   --om-ink: var(--ink);
   --om-ink-secondary: var(--ink-secondary);
   --om-ink-tertiary: var(--ink-tertiary);
@@ -60,24 +63,27 @@ html[data-theme='moonlit'] .omen-shell {
   --om-top-specular: rgba(237, 242, 247, 0.16);
   --om-rail-merit: linear-gradient(90deg, #8edcf5 0%, #c8e9f5 62%, #e8d9c5 100%);
   --om-rail-need: linear-gradient(90deg, #e57a72 0%, #f2a29b 100%);
+  --om-odo-start: #8edcf5;
+  --om-odo-mid: #c8e9f5;
+  --om-odo-end: #e8d9c5;
+  --om-odo-track: rgba(237, 242, 247, 0.08);
+  --om-odo-tick: rgba(237, 242, 247, 0.22);
+  --om-odo-knob-merit: #8edcf5;
+  --om-need-start: #df6d65;
+  --om-need-end: #f2a29b;
   --om-need-ink: var(--danger);
   --om-need-bg: var(--danger-soft);
   --om-need-border: rgba(242, 139, 130, 0.28);
   --om-merit-ink: var(--success);
   --om-merit-bg: var(--success-soft);
   --om-merit-border: rgba(127, 212, 179, 0.26);
-  --om-cta-bg: linear-gradient(150deg, #edf2f7 0%, #d4e8f4 100%);
-  --om-cta-ink: var(--ink-inverse);
-  --om-cta-shadow:
-    0 10px 24px -10px rgba(142, 220, 245, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6);
   --om-card-shadow:
     0 22px 48px -28px rgba(0, 0, 0, 0.7),
     inset 0 1px 0 rgba(237, 242, 247, 0.07);
 }
 
 .omen-container {
-  max-width: 980px;
+  max-width: 1020px;
 }
 
 .omen-stack {
@@ -223,7 +229,7 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 /* Frosted Glass Cards with Pointer-Tracked Spotlight & Specular Rim */
 .omen-glass-card {
   position: relative;
-  border-radius: 1.35rem;
+  border-radius: 1.4rem;
   border: 1px solid var(--om-border);
   background: var(--om-surface);
   box-shadow: var(--om-card-shadow);
@@ -239,7 +245,7 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
   border-radius: inherit;
   pointer-events: none;
   background: radial-gradient(
-    360px circle at var(--mx, 50%) var(--my, 15%),
+    380px circle at var(--mx, 50%) var(--my, 15%),
     var(--om-spot-a),
     var(--om-spot-b) 38%,
     transparent 70%
@@ -276,10 +282,10 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 
 /* Overall Summary Card */
 .omen-summary {
-  padding: 1.45rem 1.65rem 1.35rem;
+  padding: 1.65rem 1.85rem 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 1.2rem;
+  gap: 1.3rem;
 }
 
 .omen-summary-main {
@@ -299,13 +305,13 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 .omen-summary-value-row {
   display: flex;
   align-items: baseline;
-  gap: 0.85rem;
+  gap: 0.9rem;
   flex-wrap: wrap;
 }
 
 .omen-summary-pct {
   font-family: var(--font-display);
-  font-size: clamp(2.15rem, 4vw, 2.85rem);
+  font-size: clamp(2.3rem, 4.2vw, 3rem);
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.025em;
@@ -314,7 +320,7 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 }
 
 .omen-summary-record {
-  font-size: 0.88rem;
+  font-size: 0.98rem;
   color: var(--om-ink-tertiary);
   font-variant-numeric: tabular-nums;
 }
@@ -328,7 +334,7 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 1px;
+  gap: 2px;
 }
 
 .omen-summary-delta.is-neutral {
@@ -339,7 +345,7 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 
 .omen-delta-num {
   font-family: var(--font-display);
-  font-size: 2rem;
+  font-size: 2.15rem;
   font-weight: 500;
   line-height: 1;
   font-variant-numeric: lining-nums tabular-nums;
@@ -364,7 +370,7 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 .omen-meter {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.48rem;
 }
 
 .omen-meter-track {
@@ -417,8 +423,8 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 .omen-table-head {
   display: grid;
   align-items: center;
-  gap: 1rem;
-  padding: 0.85rem 1.45rem;
+  gap: 1.15rem;
+  padding: 0.95rem 1.75rem;
   border-bottom: 1px solid var(--om-border);
   font-size: 0.68rem;
   font-weight: 600;
@@ -427,11 +433,15 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 }
 
 .omen-cols {
-  grid-template-columns: minmax(0, 2.2fr) 92px 96px 158px;
+  grid-template-columns: minmax(0, 1.9fr) 96px 128px 168px;
 }
 
-.omen-right-head {
-  text-align: right;
+.omen-center-head {
+  text-align: center;
+}
+
+.omen-standing-head {
+  text-align: left;
 }
 
 .omen-rows {
@@ -441,7 +451,7 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 
 .omen-row-group {
   border-bottom: 1px solid var(--om-border);
-  transition: background-color 160ms ease;
+  transition: background-color 180ms ease;
 }
 
 .omen-row-group:last-child {
@@ -460,8 +470,8 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
   text-align: left;
   display: grid;
   align-items: center;
-  gap: 1rem;
-  padding: 1rem 1.45rem;
+  gap: 1.15rem;
+  padding: 1.35rem 1.75rem;
   cursor: pointer;
   transition: background-color 140ms ease;
 }
@@ -480,9 +490,11 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 .omen-subject-title {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 0.92rem;
-  font-weight: 500;
+  gap: 9px;
+  font-size: 1.1rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
   color: var(--om-ink);
   min-width: 0;
 }
@@ -495,15 +507,15 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 }
 
 .omen-combined-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: var(--radius-pill);
   background: var(--om-rail-merit);
   flex-shrink: 0;
 }
 
 .omen-sim-tag {
-  font-size: 0.64rem;
+  font-size: 0.62rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -516,72 +528,110 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 }
 
 .omen-subject-sub {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   color: var(--om-ink-tertiary);
 }
 
-.omen-row-bar {
-  position: relative;
-  width: min(190px, 100%);
-  height: 3px;
-  margin-top: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--om-surface-subtle);
-}
-
-.omen-row-bar-fill {
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--om-rail-merit);
-}
-
-.omen-row-bar-fill.is-need {
-  background: var(--om-rail-need);
-}
-
-.omen-row-bar-cutoff {
-  position: absolute;
-  top: -2px;
-  bottom: -2px;
-  width: 1.5px;
-  background-color: var(--om-ink);
-  opacity: 0.55;
-  transform: translateX(-50%);
-}
-
 .omen-record {
-  font-size: 0.84rem;
-  color: var(--om-ink-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.omen-pct {
-  font-size: 0.9rem;
+  text-align: center;
+  font-size: 1.04rem;
   font-weight: 600;
+  color: var(--om-ink-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+/* Frameless Per-Subject Semicircular Odometer (no box behind it) */
+.omen-odo-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.omen-odo {
+  position: relative;
+  width: 112px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.omen-odo-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.omen-odo-tick {
+  stroke: var(--om-odo-tick);
+  stroke-linecap: round;
+}
+
+.omen-odo-track {
+  stroke: var(--om-odo-track);
+}
+
+.omen-odo-cutoff {
+  stroke: var(--om-ink);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+.omen-odo-knob {
+  fill: var(--om-surface-solid);
+  stroke: var(--om-odo-knob-merit);
+  stroke-width: 2;
+}
+
+.omen-odo-knob.is-need {
+  stroke: var(--om-need-ink);
+}
+
+.omen-odo-readout {
+  position: absolute;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  font-family: var(--font-display);
+  font-variant-numeric: lining-nums tabular-nums;
   color: var(--om-ink-secondary);
 }
 
-.omen-pct.is-need {
+.omen-odo-readout.is-merit {
+  color: var(--om-merit-ink);
+}
+
+.omen-odo-readout.is-need {
   color: var(--om-need-ink);
 }
 
-.omen-pct.is-merit {
-  color: var(--om-merit-ink);
+.omen-odo-num {
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.omen-odo-unit {
+  font-size: 0.68rem;
+  opacity: 0.82;
 }
 
 .omen-status-cell {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .omen-badge {
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.06em;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--om-border);
   white-space: nowrap;
@@ -616,64 +666,246 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
   color: var(--om-ink);
 }
 
-/* Inline What-If Simulator Panel */
+/* Refined Inline What-If Attendance Prediction Drawer */
 .omen-sim-collapse {
   overflow: hidden;
 }
 
 .omen-sim-panel {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  padding: 0.25rem 1.45rem 1.1rem;
+  gap: 1.5rem;
+  margin: 0 1.75rem 1.25rem;
+  padding: 1.05rem 1.2rem;
+  border-radius: 1rem;
+  border: 1px solid var(--om-border);
+  background: var(--om-surface-solid);
+  box-shadow: inset 0 1px 0 var(--om-top-specular);
 }
 
-.omen-sim-copy {
+.omen-sim-readout {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.65rem;
+  min-width: 0;
 }
 
-.omen-sim-hint {
-  font-size: 0.8rem;
+.omen-sim-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.omen-sim-cross {
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+}
+
+.omen-sim-cross.is-up {
+  color: var(--om-merit-ink);
+  background: var(--om-merit-bg);
+  border-color: var(--om-merit-border);
+}
+
+.omen-sim-cross.is-down {
+  color: var(--om-need-ink);
+  background: var(--om-need-bg);
+  border-color: var(--om-need-border);
+}
+
+.omen-sim-trajectory {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.omen-sim-from,
+.omen-sim-to {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.omen-sim-from strong {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+  line-height: 1;
   color: var(--om-ink-secondary);
+}
+
+.omen-sim-to strong {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--om-ink);
+}
+
+.omen-sim-to.is-merit strong {
+  color: var(--om-merit-ink);
+}
+
+.omen-sim-to.is-need strong {
+  color: var(--om-need-ink);
+}
+
+.omen-sim-sub {
+  font-size: 0.76rem;
+  color: var(--om-ink-tertiary);
+}
+
+.omen-sim-arrow {
+  color: var(--om-ink-tertiary);
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.omen-sim-delta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  align-self: center;
+}
+
+.omen-sim-delta.is-up {
+  color: var(--om-merit-ink);
+  background: var(--om-merit-bg);
+}
+
+.omen-sim-delta.is-down {
+  color: var(--om-need-ink);
+  background: var(--om-need-bg);
+}
+
+.omen-sim-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-width: 420px;
+}
+
+.omen-sim-track {
+  position: relative;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--om-surface-subtle);
+}
+
+.omen-sim-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--om-rail-merit);
+}
+
+.omen-sim-fill.is-need {
+  background: var(--om-rail-need);
+}
+
+.omen-sim-origin-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--om-ink-tertiary);
+  opacity: 0.7;
+  transform: translateX(-50%);
+}
+
+.omen-sim-cutoff {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 1.5px;
+  border-radius: var(--radius-pill);
+  background: var(--om-ink);
+  opacity: 0.8;
+  transform: translateX(-50%);
+}
+
+.omen-sim-standing-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  color: var(--om-ink-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
-.omen-sim-controls {
+.omen-sim-standing-line .is-merit {
+  color: var(--om-merit-ink);
+  font-weight: 600;
+}
+
+.omen-sim-standing-line .is-need {
+  color: var(--om-need-ink);
+  font-weight: 600;
+}
+
+.omen-sim-controls-col {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.65rem;
+  padding-left: 1.35rem;
+  border-left: 1px solid var(--om-border);
+}
+
+.omen-sim-stepper-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 204px;
 }
 
 .omen-stepper {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .omen-stepper-label {
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 500;
-  color: var(--om-ink-tertiary);
+  color: var(--om-ink-secondary);
 }
 
 .omen-stepper-group {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
+  padding: 3px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--om-border-strong);
-  background: var(--om-surface-solid);
+  background: var(--om-surface-input);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.omen-stepper.is-attend-active .omen-stepper-group {
+  border-color: var(--om-merit-border);
+  background: var(--om-merit-bg);
+}
+
+.omen-stepper.is-skip-active .omen-stepper-group {
+  border-color: var(--om-need-border);
+  background: var(--om-need-bg);
 }
 
 .omen-step-btn {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-pill);
   border: none;
   background: transparent;
@@ -695,24 +927,78 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 }
 
 .omen-step-val {
-  min-width: 28px;
+  min-width: 30px;
   text-align: center;
-  font-size: 0.76rem;
+  font-size: 0.82rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--om-ink);
+  color: var(--om-ink-tertiary);
+}
+
+.omen-stepper.is-attend-active .omen-step-val {
+  color: var(--om-merit-ink);
+}
+
+.omen-stepper.is-skip-active .omen-step-val {
+  color: var(--om-need-ink);
+}
+
+.omen-sim-presets {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.omen-preset-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--om-border-strong);
+  background: var(--om-surface-input);
+  font-size: 0.73rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease, filter 150ms ease;
+}
+
+.omen-preset-btn.is-attend {
+  color: var(--om-merit-ink);
+  border-color: var(--om-merit-border);
+  background: var(--om-merit-bg);
+}
+
+.omen-preset-btn.is-skip {
+  color: var(--om-need-ink);
+  border-color: var(--om-need-border);
+  background: var(--om-need-bg);
+}
+
+.omen-preset-btn:hover {
+  filter: brightness(1.06);
+}
+
+.omen-preset-btn.is-selected {
+  box-shadow: 0 0 0 2px var(--om-border-strong);
 }
 
 .omen-reset-btn {
-  width: 28px;
-  height: 28px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--om-border);
-  background: var(--om-surface-solid);
+  background: transparent;
   color: var(--om-ink-tertiary);
+  font-size: 0.73rem;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
@@ -723,15 +1009,22 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
 }
 
 .omen-empty {
-  padding: 2.5rem 1.45rem;
+  padding: 2.75rem 1.75rem;
   text-align: center;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   color: var(--om-ink-tertiary);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .omen-cols {
-    grid-template-columns: minmax(0, 1.5fr) 72px 136px;
+    grid-template-columns: minmax(0, 1.35fr) 108px 140px;
+    gap: 0.75rem;
+  }
+
+  .omen-table-head,
+  .omen-row-btn {
+    padding-left: 1.2rem;
+    padding-right: 1.2rem;
   }
 
   .omen-cols > :nth-child(2) {
@@ -739,8 +1032,25 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
   }
 
   .omen-sim-panel {
-    flex-direction: column;
-    align-items: flex-start;
+    margin: 0 1.2rem 1.1rem;
+    grid-template-columns: 1fr;
+    gap: 1.1rem;
+  }
+
+  .omen-sim-controls-col {
+    align-items: stretch;
+    padding-left: 0;
+    padding-top: 0.95rem;
+    border-left: none;
+    border-top: 1px solid var(--om-border);
+  }
+
+  .omen-sim-stepper-list {
+    width: 100%;
+  }
+
+  .omen-sim-presets {
+    justify-content: flex-end;
   }
 }
 
@@ -758,7 +1068,8 @@ html[data-theme='moonlit'] .omen-threshold-indicator {
   .omen-glass-card,
   .omen-threshold-toggle,
   .omen-refresh-btn,
-  .omen-stepper-group {
+  .omen-stepper-group,
+  .omen-preset-btn {
     border-width: 1.5px;
     border-color: var(--om-ink);
   }

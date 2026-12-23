@@ -1,12 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Minus, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronDown,
+  Minus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import {
   computeMetrics,
   computeOverall,
   readAttendanceThreshold,
   saveAttendanceThreshold,
+  type SubjectMetrics,
   type Threshold,
 } from '../services/attendanceMath';
 import { fetchSubjectStats, type SubjectAttendanceStat } from '../services/bridge';
@@ -35,6 +43,147 @@ function handleGlassPointerMove(e: React.MouseEvent<HTMLElement>) {
 
 function handleGlassPointerLeave(e: React.MouseEvent<HTMLElement>) {
   e.currentTarget.style.setProperty('--spot-opacity', '0');
+}
+
+interface OmenOdometerProps {
+  pct: number | null;
+  threshold: Threshold;
+  isShort: boolean;
+  label: string;
+}
+
+function OmenOdometer({ pct, threshold, isShort, label }: OmenOdometerProps) {
+  const uid = useId().replace(/:/g, '');
+  const meritGradId = `omen-odo-merit-${uid}`;
+  const needGradId = `omen-odo-need-${uid}`;
+  const hasValue = pct !== null;
+  const clamped = hasValue ? Math.max(0, Math.min(100, pct)) : 0;
+
+  const vbW = 144;
+  const vbH = 84;
+  const cx = vbW / 2;
+  const cy = 69;
+  const radius = 49;
+  const strokeWidth = 8.5;
+  const arcPath = `M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`;
+  const arcLength = Math.PI * radius;
+  const dashOffset = arcLength * (1 - clamped / 100);
+
+  const knobAngle = Math.PI * (1 - clamped / 100);
+  const knobX = cx + radius * Math.cos(knobAngle);
+  const knobY = cy - radius * Math.sin(knobAngle);
+
+  const cutoffAngle = Math.PI * (1 - threshold / 100);
+  const cutInner = radius - strokeWidth / 2 - 2.5;
+  const cutOuter = radius + strokeWidth / 2 + 2.5;
+  const cutX1 = cx + cutInner * Math.cos(cutoffAngle);
+  const cutY1 = cy - cutInner * Math.sin(cutoffAngle);
+  const cutX2 = cx + cutOuter * Math.cos(cutoffAngle);
+  const cutY2 = cy - cutOuter * Math.sin(cutoffAngle);
+
+  const ticks = Array.from({ length: 13 }, (_, i) => {
+    const a = Math.PI * (1 - i / 12);
+    const isMajor = i % 3 === 0;
+    const rInner = radius + 7.5;
+    const rOuter = rInner + (isMajor ? 4.5 : 2.5);
+    return {
+      x1: cx + rInner * Math.cos(a),
+      y1: cy - rInner * Math.sin(a),
+      x2: cx + rOuter * Math.cos(a),
+      y2: cy - rOuter * Math.sin(a),
+      isMajor,
+    };
+  });
+
+  return (
+    <div
+      className="omen-odo"
+      role="img"
+      aria-label={hasValue ? `${label}: ${pct.toFixed(1)}%` : `${label}: no lectures`}
+    >
+      <svg viewBox={`0 0 ${vbW} ${vbH}`} className="omen-odo-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id={meritGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="var(--om-odo-start)" />
+            <stop offset="58%" stopColor="var(--om-odo-mid)" />
+            <stop offset="100%" stopColor="var(--om-odo-end)" />
+          </linearGradient>
+          <linearGradient id={needGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="var(--om-need-start)" />
+            <stop offset="100%" stopColor="var(--om-need-end)" />
+          </linearGradient>
+        </defs>
+
+        {ticks.map((t, idx) => (
+          <line
+            key={idx}
+            x1={t.x1}
+            y1={t.y1}
+            x2={t.x2}
+            y2={t.y2}
+            strokeWidth={t.isMajor ? 1.25 : 0.85}
+            className="omen-odo-tick"
+          />
+        ))}
+
+        <path
+          d={arcPath}
+          fill="none"
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          className="omen-odo-track"
+        />
+
+        <motion.path
+          d={arcPath}
+          fill="none"
+          stroke={`url(#${isShort ? needGradId : meritGradId})`}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={arcLength}
+          initial={false}
+          animate={{
+            strokeDashoffset: dashOffset,
+            opacity: hasValue && clamped > 0 ? 1 : 0,
+          }}
+          transition={FLUID_SPRING}
+        />
+
+        <motion.line
+          initial={false}
+          animate={{ x1: cutX1, y1: cutY1, x2: cutX2, y2: cutY2 }}
+          transition={TACTILE_SPRING}
+          className="omen-odo-cutoff"
+        />
+
+        <motion.circle
+          r={3.2}
+          className={`omen-odo-knob${isShort ? ' is-need' : ''}`}
+          initial={false}
+          animate={{
+            cx: knobX,
+            cy: knobY,
+            opacity: hasValue && clamped > 0 ? 1 : 0,
+            scale: hasValue && clamped > 0 ? 1 : 0.5,
+          }}
+          transition={FLUID_SPRING}
+        />
+      </svg>
+
+      <div
+        className={`omen-odo-readout${hasValue ? (isShort ? ' is-need' : ' is-merit') : ''}`}
+      >
+        {hasValue ? (
+          <>
+            <span className="omen-odo-num">{Math.round(clamped)}</span>
+            <span className="omen-odo-unit">%</span>
+          </>
+        ) : (
+          <span className="omen-odo-num">—</span>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
@@ -97,27 +246,31 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
     saveAttendanceThreshold(next);
   }
 
-  function adjustSim(id: string, field: 'attend' | 'skip', delta: number) {
+  function setSimValues(id: string, attend: number, skip: number) {
     setSimMap((prev) => {
-      const current = prev[id] ?? { attend: 0, skip: 0 };
-      const nextVal = Math.max(0, Math.min(99, current[field] + delta));
-      const updated = { ...current, [field]: nextVal };
-      if (updated.attend === 0 && updated.skip === 0) {
+      const clampedAttend = Math.max(0, Math.min(99, attend));
+      const clampedSkip = Math.max(0, Math.min(99, skip));
+      if (clampedAttend === 0 && clampedSkip === 0) {
+        if (!prev[id]) return prev;
         const clone = { ...prev };
         delete clone[id];
         return clone;
       }
-      return { ...prev, [id]: updated };
+      return { ...prev, [id]: { attend: clampedAttend, skip: clampedSkip } };
     });
   }
 
+  function adjustSim(id: string, field: 'attend' | 'skip', delta: number) {
+    const current = simMap[id] ?? { attend: 0, skip: 0 };
+    if (field === 'attend') {
+      setSimValues(id, current.attend + delta, current.skip);
+    } else {
+      setSimValues(id, current.attend, current.skip + delta);
+    }
+  }
+
   function resetSim(id: string) {
-    setSimMap((prev) => {
-      if (!prev[id]) return prev;
-      const clone = { ...prev };
-      delete clone[id];
-      return clone;
-    });
+    setSimValues(id, 0, 0);
   }
 
   const rows = useMemo(() => {
@@ -154,7 +307,31 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
           projected,
         };
       })
-      .filter((r) => statsMap.size === 0 || r.foundAny);
+      .filter((r) => statsMap.size === 0 || r.foundAny)
+      .sort((a, b) => {
+        const tier = (m: SubjectMetrics): number => {
+          if (m.pct === null) return 2;
+          return (m.need ?? 0) === 0 ? 0 : 1;
+        };
+
+        const ta = tier(a.metrics);
+        const tb = tier(b.metrics);
+        if (ta !== tb) return ta - tb;
+
+        if (ta === 0) {
+          const skipDiff = (b.metrics.skip ?? 0) - (a.metrics.skip ?? 0);
+          if (skipDiff !== 0) return skipDiff;
+          const pctDiff = (b.metrics.pct ?? 0) - (a.metrics.pct ?? 0);
+          if (pctDiff !== 0) return pctDiff;
+        } else if (ta === 1) {
+          const needDiff = (a.metrics.need ?? 0) - (b.metrics.need ?? 0);
+          if (needDiff !== 0) return needDiff;
+          const pctDiff = (b.metrics.pct ?? 0) - (a.metrics.pct ?? 0);
+          if (pctDiff !== 0) return pctDiff;
+        }
+
+        return a.item.name.localeCompare(b.item.name);
+      });
   }, [displaySubjects, statsMap, threshold, simMap]);
 
   const overall = useMemo(
@@ -271,7 +448,7 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
                 ) : (
                   <div className="omen-summary-delta is-merit">
                     <span className="omen-delta-num">{overall.skipDisplay}</span>
-                    <span className="omen-delta-label">Merit buffer</span>
+                    <span className="omen-delta-label">Buffer</span>
                   </div>
                 )}
               </div>
@@ -315,9 +492,9 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
           >
             <div className="omen-table-head omen-cols">
               <span>SUBJECT</span>
-              <span>RECORD</span>
-              <span>ATTENDANCE</span>
-              <span className="omen-right-head">STANDING</span>
+              <span className="omen-center-head">RECORD</span>
+              <span className="omen-center-head">ATTENDANCE</span>
+              <span className="omen-standing-head">STANDING</span>
             </div>
 
             {loading && statsMap.size === 0 ? (
@@ -331,10 +508,11 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
                   const activeMetrics = hasSim ? projected : metrics;
                   const isShort = (activeMetrics.need ?? 0) > 0;
                   const isEmpty = activeMetrics.pct === null;
-                  const pctClamped =
-                    activeMetrics.pct !== null
-                      ? Math.max(0, Math.min(100, activeMetrics.pct))
-                      : 0;
+                  const baseShort = (metrics.need ?? 0) > 0;
+                  const pctDelta =
+                    hasSim && metrics.pct !== null && projected.pct !== null
+                      ? projected.pct - metrics.pct
+                      : null;
 
                   return (
                     <div
@@ -360,29 +538,18 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
                           {item.isCombined && (
                             <span className="omen-subject-sub">{item.fullName}</span>
                           )}
-                          {!isEmpty && (
-                            <div className="omen-row-bar" aria-hidden="true">
-                              <motion.div
-                                className={`omen-row-bar-fill${isShort ? ' is-need' : ''}`}
-                                initial={false}
-                                animate={{ width: `${pctClamped}%` }}
-                                transition={FLUID_SPRING}
-                              />
-                              <span
-                                className="omen-row-bar-cutoff"
-                                style={{ left: `${threshold}%` }}
-                              />
-                            </div>
-                          )}
                         </div>
 
                         <span className="omen-record">{activeMetrics.record}</span>
 
-                        <span
-                          className={`omen-pct${isEmpty ? '' : isShort ? ' is-need' : ' is-merit'}`}
-                        >
-                          {activeMetrics.pctDisplay}
-                        </span>
+                        <div className="omen-odo-cell">
+                          <OmenOdometer
+                            pct={activeMetrics.pct}
+                            threshold={threshold}
+                            isShort={isShort}
+                            label={item.name}
+                          />
+                        </div>
 
                         <div className="omen-status-cell">
                           {isEmpty ? (
@@ -393,11 +560,11 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
                             </span>
                           ) : (
                             <span className="omen-badge is-merit">
-                              Merit · {activeMetrics.skipDisplay}
+                              Buffer · {activeMetrics.skipDisplay}
                             </span>
                           )}
                           <ChevronDown
-                            size={14}
+                            size={15}
                             className={`omen-chevron${isExpanded ? ' is-open' : ''}`}
                             aria-hidden="true"
                           />
@@ -405,89 +572,226 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
                       </button>
 
                       <AnimatePresence initial={false}>
-                        {isExpanded && (
-                          <motion.div
-                            key="sim-panel"
-                            className="omen-sim-collapse"
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={TACTILE_SPRING}
-                          >
-                            <div className="omen-sim-panel">
-                              <div className="omen-sim-copy">
-                                <span className="omen-micro-label">WHAT-IF</span>
-                                <span className="omen-sim-hint">
-                                  {hasSim
-                                    ? `From ${metrics.record} (${metrics.pctDisplay}) → ${projected.record} (${projected.pctDisplay})`
-                                    : 'Preview upcoming classes without changing your records.'}
-                                </span>
-                              </div>
+                        {isExpanded && (() => {
+                          const basePctClamped =
+                            metrics.pct !== null ? Math.max(0, Math.min(100, metrics.pct)) : 0;
+                          const projPctClamped =
+                            activeMetrics.pct !== null
+                              ? Math.max(0, Math.min(100, activeMetrics.pct))
+                              : 0;
+                          const crossedUp = hasSim && baseShort && !isShort;
+                          const crossedDown = hasSim && !baseShort && isShort;
+                          const baseStanding = isEmpty
+                            ? '—'
+                            : baseShort
+                              ? `Required ${metrics.needDisplay}`
+                              : `Buffer ${metrics.skipDisplay}`;
+                          const projStanding = isEmpty
+                            ? '—'
+                            : isShort
+                              ? `Required ${projected.needDisplay}`
+                              : `Buffer ${projected.skipDisplay}`;
 
-                              <div className="omen-sim-controls">
-                                <div className="omen-stepper">
-                                  <span className="omen-stepper-label">Attend</span>
-                                  <div className="omen-stepper-group">
-                                    <button
-                                      type="button"
-                                      className="omen-step-btn pressable"
-                                      aria-label={`Decrease attended classes for ${item.name}`}
-                                      disabled={sim.attend === 0}
-                                      onClick={() => adjustSim(item.id, 'attend', -1)}
-                                    >
-                                      <Minus size={12} />
-                                    </button>
-                                    <span className="omen-step-val">+{sim.attend}</span>
-                                    <button
-                                      type="button"
-                                      className="omen-step-btn pressable"
-                                      aria-label={`Increase attended classes for ${item.name}`}
-                                      onClick={() => adjustSim(item.id, 'attend', 1)}
-                                    >
-                                      <Plus size={12} />
-                                    </button>
+                          return (
+                            <motion.div
+                              key="sim-panel"
+                              className="omen-sim-collapse"
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={TACTILE_SPRING}
+                            >
+                              <div className="omen-sim-panel">
+                                <div className="omen-sim-readout">
+                                  <div className="omen-sim-head">
+                                    <span className="omen-micro-label">WHAT-IF PREDICTION</span>
+                                    {crossedUp && (
+                                      <span className="omen-sim-cross is-up">
+                                        Crosses {threshold}%
+                                      </span>
+                                    )}
+                                    {crossedDown && (
+                                      <span className="omen-sim-cross is-down">
+                                        Drops below {threshold}%
+                                      </span>
+                                    )}
                                   </div>
+
+                                  <div className="omen-sim-trajectory">
+                                    <span className="omen-sim-from">
+                                      <strong>{metrics.pctDisplay}</strong>
+                                      <span className="omen-sim-sub">{metrics.record}</span>
+                                    </span>
+                                    {hasSim && (
+                                      <>
+                                        <ArrowRight size={13} className="omen-sim-arrow" />
+                                        <span
+                                          className={`omen-sim-to${isShort ? ' is-need' : ' is-merit'}`}
+                                        >
+                                          <strong>{projected.pctDisplay}</strong>
+                                          <span className="omen-sim-sub">{projected.record}</span>
+                                        </span>
+                                        {pctDelta !== null && Math.abs(pctDelta) >= 0.05 && (
+                                          <span
+                                            className={`omen-sim-delta${pctDelta > 0 ? ' is-up' : ' is-down'}`}
+                                          >
+                                            {pctDelta > 0 ? '+' : ''}
+                                            {pctDelta.toFixed(1)}%
+                                          </span>
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+
+                                  {!isEmpty && (
+                                    <div className="omen-sim-meter" aria-hidden="true">
+                                      <div className="omen-sim-track">
+                                        <motion.div
+                                          className={`omen-sim-fill${isShort ? ' is-need' : ''}`}
+                                          initial={false}
+                                          animate={{ width: `${projPctClamped}%` }}
+                                          transition={FLUID_SPRING}
+                                        />
+                                        {hasSim && (
+                                          <span
+                                            className="omen-sim-origin-mark"
+                                            style={{ left: `${basePctClamped}%` }}
+                                          />
+                                        )}
+                                        <span
+                                          className="omen-sim-cutoff"
+                                          style={{ left: `${threshold}%` }}
+                                        />
+                                      </div>
+                                      <div className="omen-sim-standing-line">
+                                        {hasSim ? (
+                                          <>
+                                            <span>{baseStanding}</span>
+                                            <ArrowRight size={11} className="omen-sim-arrow" />
+                                            <span
+                                              className={isShort ? 'is-need' : 'is-merit'}
+                                            >
+                                              {projStanding}
+                                            </span>
+                                          </>
+                                        ) : (
+                                          <span>
+                                            Adjust Attend or Skip to preview upcoming classes.
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
 
-                                <div className="omen-stepper">
-                                  <span className="omen-stepper-label">Skip</span>
-                                  <div className="omen-stepper-group">
-                                    <button
-                                      type="button"
-                                      className="omen-step-btn pressable"
-                                      aria-label={`Decrease skipped classes for ${item.name}`}
-                                      disabled={sim.skip === 0}
-                                      onClick={() => adjustSim(item.id, 'skip', -1)}
+                                <div className="omen-sim-controls-col">
+                                  <div className="omen-sim-stepper-list">
+                                    <div
+                                      className={`omen-stepper${sim.attend > 0 ? ' is-attend-active' : ''}`}
                                     >
-                                      <Minus size={12} />
-                                    </button>
-                                    <span className="omen-step-val">+{sim.skip}</span>
-                                    <button
-                                      type="button"
-                                      className="omen-step-btn pressable"
-                                      aria-label={`Increase skipped classes for ${item.name}`}
-                                      onClick={() => adjustSim(item.id, 'skip', 1)}
-                                    >
-                                      <Plus size={12} />
-                                    </button>
-                                  </div>
-                                </div>
+                                      <span className="omen-stepper-label">Attend</span>
+                                      <div className="omen-stepper-group">
+                                        <button
+                                          type="button"
+                                          className="omen-step-btn pressable"
+                                          aria-label={`Decrease attended classes for ${item.name}`}
+                                          disabled={sim.attend === 0}
+                                          onClick={() => adjustSim(item.id, 'attend', -1)}
+                                        >
+                                          <Minus size={12} />
+                                        </button>
+                                        <span className="omen-step-val">
+                                          {sim.attend > 0 ? `+${sim.attend}` : '0'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="omen-step-btn pressable"
+                                          aria-label={`Increase attended classes for ${item.name}`}
+                                          onClick={() => adjustSim(item.id, 'attend', 1)}
+                                        >
+                                          <Plus size={12} />
+                                        </button>
+                                      </div>
+                                    </div>
 
-                                {hasSim && (
-                                  <button
-                                    type="button"
-                                    className="omen-reset-btn pressable"
-                                    aria-label={`Reset simulation for ${item.name}`}
-                                    title="Reset"
-                                    onClick={() => resetSim(item.id)}
-                                  >
-                                    <RotateCcw size={13} />
-                                  </button>
-                                )}
+                                    <div
+                                      className={`omen-stepper${sim.skip > 0 ? ' is-skip-active' : ''}`}
+                                    >
+                                      <span className="omen-stepper-label">Skip</span>
+                                      <div className="omen-stepper-group">
+                                        <button
+                                          type="button"
+                                          className="omen-step-btn pressable"
+                                          aria-label={`Decrease skipped classes for ${item.name}`}
+                                          disabled={sim.skip === 0}
+                                          onClick={() => adjustSim(item.id, 'skip', -1)}
+                                        >
+                                          <Minus size={12} />
+                                        </button>
+                                        <span className="omen-step-val">
+                                          {sim.skip > 0 ? `+${sim.skip}` : '0'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="omen-step-btn pressable"
+                                          aria-label={`Increase skipped classes for ${item.name}`}
+                                          onClick={() => adjustSim(item.id, 'skip', 1)}
+                                        >
+                                          <Plus size={12} />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {metrics.pct !== null && (
+                                    <div className="omen-sim-presets">
+                                      <AnimatePresence initial={false}>
+                                        {hasSim && (
+                                          <motion.button
+                                            key="sim-reset"
+                                            type="button"
+                                            initial={{ opacity: 0, scale: 0.92 }}
+                                            animate={{ opacity: 1, scale: 1 }}
+                                            exit={{ opacity: 0, scale: 0.92 }}
+                                            transition={TACTILE_SPRING}
+                                            className="omen-reset-btn pressable"
+                                            aria-label={`Reset simulation for ${item.name}`}
+                                            onClick={() => resetSim(item.id)}
+                                          >
+                                            <RotateCcw size={12} />
+                                            <span>Reset</span>
+                                          </motion.button>
+                                        )}
+                                      </AnimatePresence>
+                                      {baseShort && (metrics.need ?? 0) > 0 && (
+                                        <button
+                                          type="button"
+                                          className={`omen-preset-btn is-attend pressable${sim.attend === metrics.need && sim.skip === 0 ? ' is-selected' : ''}`}
+                                          onClick={() =>
+                                            setSimValues(item.id, metrics.need ?? 0, 0)
+                                          }
+                                        >
+                                          Hit {threshold}% (+{metrics.need})
+                                        </button>
+                                      )}
+                                      {!baseShort && (metrics.skip ?? 0) > 0 && (
+                                        <button
+                                          type="button"
+                                          className={`omen-preset-btn is-skip pressable${sim.skip === metrics.skip && sim.attend === 0 ? ' is-selected' : ''}`}
+                                          onClick={() =>
+                                            setSimValues(item.id, 0, metrics.skip ?? 0)
+                                          }
+                                        >
+                                          Max skip (+{metrics.skip})
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          </motion.div>
-                        )}
+                            </motion.div>
+                          );
+                        })()}
                       </AnimatePresence>
                     </div>
                   );
