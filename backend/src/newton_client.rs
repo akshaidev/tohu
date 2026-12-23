@@ -12,11 +12,12 @@ use url::Url;
 
 use crate::config::{
     NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET, NEWTON_LOGIN_URL, USER_AGENT,
+    VOIDD_DISPATCHER_URL,
 };
 use crate::models::{
     AcademicMetric, AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics,
-    ContestItem, DegreeBatch, LectureItem, NewtonLoginResponse, NewtonMeResponse,
-    NewtonMessageResponse, SubjectStub,
+    ContestItem, DegreeBatch, LectureItem, LectureSlotItem, NewtonLoginResponse, NewtonMeResponse,
+    NewtonMessageResponse, SheetTimetablePayload, SubjectStub,
 };
 
 pub struct NewtonClient {
@@ -946,6 +947,188 @@ impl NewtonClient {
         }
 
         Ok(dest.to_string_lossy().into_owned())
+    }
+
+    pub async fn fetch_lecture_slots(
+        &self,
+        access_token: &str,
+        batch_hash: &str,
+        course_hashes: &[String],
+        start_timestamp: i64,
+        end_timestamp: i64,
+    ) -> Result<Vec<LectureSlotItem>, String> {
+        let headers = Self::bearer_headers(access_token)?;
+        let filter_courses = course_hashes.join(",");
+        let url = format!(
+            "{}/api/v2/course/h/{}/lecture_slot/all/?pagination=false&start_timestamp={}&end_timestamp={}&filter_course_hashes={}",
+            NEWTON_BASE_URL, batch_hash, start_timestamp, end_timestamp, filter_courses
+        );
+
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if response.status().as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        if !response.status().is_success() {
+            return Err(format!(
+                "Lecture slots fetch failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("Invalid lecture slots payload: {}", e))?;
+
+        let raw_list = if let Some(arr) = data.as_array() {
+            arr.clone()
+        } else if let Some(arr) = data.get("results").and_then(|v| v.as_array()) {
+            arr.clone()
+        } else {
+            Vec::new()
+        };
+
+        let mut slots: Vec<LectureSlotItem> = raw_list
+            .iter()
+            .filter_map(|item| {
+                let hash = item.get("hash").and_then(|v| v.as_str())?.to_string();
+                let start_timestamp = item.get("start_timestamp").and_then(|v| v.as_i64())?;
+                let end_timestamp = item.get("end_timestamp").and_then(|v| v.as_i64())?;
+
+                let course = item.get("course");
+                let course_hash = course
+                    .and_then(|c| c.get("hash").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
+                let course_name = course
+                    .and_then(|c| {
+                        c.get("short_display_name")
+                            .or_else(|| c.get("title"))
+                            .and_then(|v| v.as_str())
+                    })
+                    .unwrap_or("Class")
+                    .to_string();
+
+                let additional_courses = item
+                    .get("additional_courses")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|c| {
+                                c.get("short_display_name")
+                                    .or_else(|| c.get("title"))
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                let instructor = item.get("instructor_user").and_then(|u| {
+                    let first = u.get("first_name").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    let last = u.get("last_name").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    let combined = format!("{} {}", first, last).trim().to_string();
+                    if combined.is_empty() {
+                        u.get("username").and_then(|v| v.as_str()).map(|s| s.to_string())
+                    } else {
+                        Some(combined)
+                    }
+                });
+
+                let room = item
+                    .get("room")
+                    .and_then(|r| r.get("name").and_then(|v| v.as_str()))
+                    .map(|s| s.to_string());
+
+                let is_offline = item
+                    .get("is_offline_lecture")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+
+                let can_join_lecture = item
+                    .get("can_join_lecture")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+
+                let lecture = item.get("lecture");
+                let lecture_hash = lecture
+                    .and_then(|l| l.get("hash").and_then(|v| v.as_str()))
+                    .map(|s| s.to_string());
+                let lecture_title = lecture
+                    .and_then(|l| l.get("title").and_then(|v| v.as_str()))
+                    .or_else(|| item.get("lecture_title").and_then(|v| v.as_str()))
+                    .map(|s| s.to_string());
+
+                let status = item.get("status").and_then(|v| v.as_i64()).unwrap_or(1);
+
+                Some(LectureSlotItem {
+                    hash,
+                    start_timestamp,
+                    end_timestamp,
+                    course_hash,
+                    course_name,
+                    additional_courses,
+                    instructor,
+                    room,
+                    is_offline,
+                    can_join_lecture,
+                    lecture_hash,
+                    lecture_title,
+                    status,
+                })
+            })
+            .collect();
+
+        slots.sort_by_key(|s| s.start_timestamp);
+        Ok(slots)
+    }
+
+    pub async fn fetch_sheet_timetable(
+        &self,
+        campus: &str,
+        sem: &str,
+    ) -> Result<Option<SheetTimetablePayload>, String> {
+        let url = format!(
+            "{}/api/timetable?campus={}&sem={}",
+            VOIDD_DISPATCHER_URL, campus, sem
+        );
+
+        let response = self
+            .http
+            .get(url)
+            .header(ACCEPT, HeaderValue::from_static("application/json"))
+            .send()
+            .await
+            .map_err(|e| format!("Network error: {}", e))?;
+
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+
+        if !response.status().is_success() {
+            return Err(format!(
+                "Timetable fetch failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+
+        let payload: SheetTimetablePayload = response
+            .json()
+            .await
+            .map_err(|e| format!("Invalid timetable payload: {}", e))?;
+
+        if payload.schedule.is_empty() {
+            return Ok(None);
+        }
+
+        Ok(Some(payload))
     }
 
     async fn execute_login(&self, payload: serde_json::Value) -> Result<AuthSession, String> {

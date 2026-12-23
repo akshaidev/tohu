@@ -228,6 +228,67 @@ export function revealFileInFinder(path: string): Promise<void> {
   return invoke<void>('reveal_file_in_finder', { path });
 }
 
+export interface LectureSlotItem {
+  hash: string;
+  start_timestamp: number;
+  end_timestamp: number;
+  course_hash: string;
+  course_name: string;
+  additional_courses: string[];
+  instructor?: string | null;
+  room?: string | null;
+  is_offline: boolean;
+  can_join_lecture: boolean;
+  lecture_hash?: string | null;
+  lecture_title?: string | null;
+  status: number;
+}
+
+export interface SheetTimetableSlot {
+  id: string;
+  day: string;
+  dayOfWeek?: number | null;
+  startTime: string;
+  endTime: string;
+  subject: string;
+  room?: string | null;
+  batches: string[];
+  isClass: boolean;
+}
+
+export interface SheetTimetablePayload {
+  campus: string;
+  sem: string;
+  availableBatches: string[];
+  schedule: SheetTimetableSlot[];
+}
+
+export function fetchLectureSlots(
+  accessToken: string,
+  batchHash: string,
+  courseHashes: string[],
+  startTimestamp: number,
+  endTimestamp: number
+): Promise<LectureSlotItem[]> {
+  return invoke<LectureSlotItem[]>('fetch_lecture_slots', {
+    accessToken,
+    batchHash,
+    courseHashes,
+    startTimestamp,
+    endTimestamp,
+  });
+}
+
+export function fetchSheetTimetable(
+  campus: string,
+  sem: string
+): Promise<SheetTimetablePayload | null> {
+  return invoke<SheetTimetablePayload | null>('fetch_sheet_timetable', {
+    campus,
+    sem,
+  });
+}
+
 export async function subscribeSsoEvents(
   onSuccess: (session: AuthSession) => void,
   onError: (message: string) => void

@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::models::{
     AssessmentItem, AssignmentItem, AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch,
-    LectureItem,
+    LectureItem, LectureSlotItem, SheetTimetablePayload,
 };
 use crate::newton_client::NewtonClient;
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
@@ -296,4 +296,33 @@ pub fn reveal_file_in_finder(path: String) -> Result<(), String> {
         .map_err(|e| format!("Failed to reveal file in Finder: {}", e))?;
 
     Ok(())
+}
+
+#[tauri::command]
+pub async fn fetch_lecture_slots(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    batch_hash: String,
+    course_hashes: Vec<String>,
+    start_timestamp: i64,
+    end_timestamp: i64,
+) -> Result<Vec<LectureSlotItem>, String> {
+    client
+        .fetch_lecture_slots(
+            &access_token,
+            &batch_hash,
+            &course_hashes,
+            start_timestamp,
+            end_timestamp,
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_sheet_timetable(
+    client: State<'_, NewtonClient>,
+    campus: String,
+    sem: String,
+) -> Result<Option<SheetTimetablePayload>, String> {
+    client.fetch_sheet_timetable(&campus, &sem).await
 }

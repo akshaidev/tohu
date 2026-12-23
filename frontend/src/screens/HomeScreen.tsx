@@ -3,12 +3,15 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
   Check,
+  ChevronLeft,
   ChevronRight,
   Download,
   ExternalLink,
   FileText,
   Loader2,
+  MapPin,
   Play,
+  Radio,
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
@@ -19,6 +22,8 @@ import {
   fetchAssignments,
   fetchBatchPerformance,
   fetchContests,
+  fetchLectureSlots,
+  fetchSheetTimetable,
   openAssignmentWindow,
   openExternalUrl,
   openLectureWindow,
@@ -30,8 +35,11 @@ import {
   type ContestItem,
   type LectureAsset,
   type LectureItem,
+  type LectureSlotItem,
+  type SheetTimetablePayload,
+  type SheetTimetableSlot,
 } from '../services/bridge';
-import type { DegreeBatch } from '../services/semester';
+import { detectSemester, type DegreeBatch } from '../services/semester';
 import type { AuthSession } from '../services/session';
 
 type HomeView = 'overview' | 'lectures' | 'assignments' | 'contests' | 'quizzes';
@@ -203,6 +211,80 @@ function formatFileSize(bytes?: number | null): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+type TimetableSource = 'newton' | 'sheets';
+
+const DAY_LABELS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
+const DAY_FULL_NAMES = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
+
+function detectCampus(batchTitle: string): string | null {
+  const lower = batchTitle.toLowerCase();
+  if (lower.includes('svyasa') || lower.includes('s-vyasa') || lower.includes('vyasa')) {
+    return 's-vyasa';
+  }
+  if (lower.includes('adypu') || lower.includes('pune')) {
+    return 'adypu';
+  }
+  if (lower.includes('smru') || lower.includes('st. mary') || lower.includes('st mary')) {
+    return 'smru';
+  }
+  if (lower.includes('rishihood') || lower.includes('sonipat') || /\bru\b/.test(lower)) {
+    return 'rishihood';
+  }
+  return null;
+}
+
+function getMondayOfWeek(baseDate: Date, weekOffset: number): Date {
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  const day = d.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMon + weekOffset * 7);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function formatClock(ts: number): string {
+  const d = new Date(ts);
+  return d.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+function getSheetBatchKey(campus: string, sem: string): string {
+  return `tohu_sheet_batch_${campus}_${sem}`;
+}
+
+function readSheetBatch(campus: string, sem: string): string | null {
+  try {
+    return localStorage.getItem(getSheetBatchKey(campus, sem));
+  } catch {
+    return null;
+  }
+}
+
+function saveSheetBatch(campus: string, sem: string, batch: string): void {
+  try {
+    localStorage.setItem(getSheetBatchKey(campus, sem), batch);
+  } catch {}
+}
+
+function isSheetSlotVisible(slot: SheetTimetableSlot, selectedBatch: string | null): boolean {
+  if (slot.isClass === false) return false;
+  if (!slot.batches || slot.batches.length === 0) return true;
+  if (slot.batches.some((b) => b.trim().toUpperCase() === 'ALL')) return true;
+  if (!selectedBatch) return false;
+  const target = selectedBatch.trim().toUpperCase();
+  return slot.batches.some((b) => b.trim().toUpperCase() === target);
+}
+
 export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps) {
   const [view, setView] = useState<HomeView>('overview');
 
@@ -226,6 +308,195 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
   const [contestFilter, setContestFilter] = useState<AttemptFilter>('all');
   const [quizFilter, setQuizFilter] = useState<AttemptFilter>('all');
+
+  const [timetableSource, setTimetableSource] = useState<TimetableSource>('newton');
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(() => {
+    const today = new Date().getDay();
+    return today === 0 ? 0 : Math.min(5, today - 1);
+  });
+
+  const [lectureSlots, setLectureSlots] = useState<LectureSlotItem[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+
+  const [sheetPayload, setSheetPayload] = useState<SheetTimetablePayload | null>(null);
+  const [sheetFetched, setSheetFetched] = useState(false);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [selectedSheetBatch, setSelectedSheetBatch] = useState<string | null>(null);
+  const [pickingSheetBatch, setPickingSheetBatch] = useState(false);
+
+  const campusId = useMemo(
+    () => (activeBatch ? detectCampus(activeBatch.fullLabel || activeBatch.label) : null),
+    [activeBatch]
+  );
+  const semesterNum = useMemo(
+    () => (activeBatch ? detectSemester(activeBatch.label || activeBatch.fullLabel) : '1'),
+    [activeBatch]
+  );
+
+  const weekDays = useMemo(() => {
+    const monday = getMondayOfWeek(new Date(), weekOffset);
+    return Array.from({ length: 6 }, (_, i) => {
+      const date = new Date(monday);
+      date.setDate(monday.getDate() + i);
+      return date;
+    });
+  }, [weekOffset]);
+
+  useEffect(() => {
+    setSheetPayload(null);
+    setSheetFetched(false);
+    setSheetError(null);
+    setPickingSheetBatch(false);
+    if (campusId) {
+      setSelectedSheetBatch(readSheetBatch(campusId, semesterNum));
+    } else {
+      setSelectedSheetBatch(null);
+    }
+  }, [activeBatch, campusId, semesterNum]);
+
+  useEffect(() => {
+    if (!activeBatch || activeBatch.subjects.length === 0) {
+      setLectureSlots([]);
+      return;
+    }
+
+    const startMs = weekDays[0].getTime();
+    const endDate = new Date(weekDays[5]);
+    endDate.setHours(23, 59, 59, 999);
+    const endMs = endDate.getTime();
+    const courseHashes = activeBatch.subjects.map((s) => s.hash);
+
+    let cancelled = false;
+    setSlotsLoading(true);
+    setSlotsError(null);
+
+    fetchLectureSlots(session.access_token, activeBatch.hash, courseHashes, startMs, endMs)
+      .then((data) => {
+        if (!cancelled) setLectureSlots(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setSlotsError(String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session.access_token, activeBatch, weekDays]);
+
+  useEffect(() => {
+    if (timetableSource !== 'sheets' || sheetFetched) return;
+
+    if (!campusId) {
+      setSheetPayload(null);
+      setSheetFetched(true);
+      return;
+    }
+
+    let cancelled = false;
+    setSheetLoading(true);
+    setSheetError(null);
+
+    fetchSheetTimetable(campusId, semesterNum)
+      .then((payload) => {
+        if (cancelled) return;
+        setSheetPayload(payload);
+        setSheetFetched(true);
+        if (payload && payload.availableBatches.length > 0) {
+          const saved = readSheetBatch(campusId, semesterNum);
+          if (saved && payload.availableBatches.includes(saved)) {
+            setSelectedSheetBatch(saved);
+            setPickingSheetBatch(false);
+          } else {
+            setSelectedSheetBatch(null);
+            setPickingSheetBatch(true);
+          }
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSheetError(String(err));
+          setSheetFetched(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSheetLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [timetableSource, sheetFetched, campusId, semesterNum]);
+
+  const newtonDaySlots = useMemo(() => {
+    const target = weekDays[selectedDayIdx];
+    if (!target) return [];
+    const y = target.getFullYear();
+    const m = target.getMonth();
+    const d = target.getDate();
+    return lectureSlots.filter((slot) => {
+      const dt = new Date(slot.start_timestamp);
+      return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
+    });
+  }, [lectureSlots, weekDays, selectedDayIdx]);
+
+  const sheetDaySlots = useMemo(() => {
+    if (!sheetPayload) return [];
+    const targetDayName = DAY_FULL_NAMES[selectedDayIdx].toLowerCase();
+    const targetDayNum = selectedDayIdx + 1;
+    return sheetPayload.schedule
+      .filter((slot) => {
+        const dayMatches =
+          slot.day.trim().toLowerCase() === targetDayName ||
+          slot.dayOfWeek === targetDayNum;
+        return dayMatches && isSheetSlotVisible(slot, selectedSheetBatch);
+      })
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  }, [sheetPayload, selectedDayIdx, selectedSheetBatch]);
+
+  function handleTtCardPointerMove(e: React.MouseEvent<HTMLElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    e.currentTarget.style.setProperty('--mx', `${x.toFixed(1)}%`);
+    e.currentTarget.style.setProperty('--my', `${y.toFixed(1)}%`);
+    e.currentTarget.style.setProperty('--spot-opacity', '1');
+  }
+
+  function handleTtCardPointerLeave(e: React.MouseEvent<HTMLElement>) {
+    e.currentTarget.style.setProperty('--spot-opacity', '0');
+  }
+
+  function handleTtCtaPointerMove(e: React.MouseEvent<HTMLButtonElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    e.currentTarget.style.setProperty('--bx', `${x.toFixed(1)}%`);
+    e.currentTarget.style.setProperty('--by', `${y.toFixed(1)}%`);
+  }
+
+  function handleJumpToToday() {
+    const today = new Date().getDay();
+    setWeekOffset(0);
+    setSelectedDayIdx(today === 0 ? 0 : Math.min(5, today - 1));
+  }
+
+  const selectedDateHeading = useMemo(() => {
+    const target = weekDays[selectedDayIdx];
+    if (!target) return '';
+    const weekday = target.toLocaleDateString('en-IN', { weekday: 'long' });
+    const rest = target.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    return `${weekday} — ${rest}`;
+  }, [weekDays, selectedDayIdx]);
 
   useEffect(() => {
     setLectures(null);
@@ -601,6 +872,359 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                     </div>
                   </button>
                 </div>
+              </section>
+
+              <section className="home-timetable" aria-label="Timetable">
+                <div className="tt-header">
+                  <div className="tt-heading-group">
+                    <span className="tt-kicker">TIMETABLE</span>
+                    <h2 className="tt-title">{selectedDateHeading}</h2>
+                  </div>
+
+                  <div className="tt-controls">
+                    {timetableSource === 'newton' && weekOffset !== 0 && (
+                      <button
+                        type="button"
+                        className="tt-chip-btn pressable"
+                        onClick={handleJumpToToday}
+                      >
+                        Today
+                      </button>
+                    )}
+
+                    {timetableSource === 'sheets' &&
+                      sheetPayload &&
+                      sheetPayload.availableBatches.length > 0 &&
+                      selectedSheetBatch && (
+                        <button
+                          type="button"
+                          className={`tt-chip-btn pressable${pickingSheetBatch ? ' is-active' : ''}`}
+                          onClick={() => setPickingSheetBatch((prev) => !prev)}
+                        >
+                          {selectedSheetBatch}
+                        </button>
+                      )}
+
+                    <div className="tt-source-toggle" role="tablist" aria-label="Timetable source">
+                      {(
+                        [
+                          { id: 'newton', label: 'Newton Portal' },
+                          { id: 'sheets', label: 'Google Sheet' },
+                        ] as const
+                      ).map((option) => {
+                        const isActive = timetableSource === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            className={`tt-source-btn${isActive ? ' is-active' : ''}`}
+                            onClick={() => setTimetableSource(option.id)}
+                          >
+                            {isActive && (
+                              <motion.span
+                                layoutId="tt-source-pill"
+                                className="tt-source-indicator"
+                                transition={TACTILE_SPRING}
+                              />
+                            )}
+                            <span className="tt-source-label">{option.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="tt-day-strip">
+                  {timetableSource === 'newton' && (
+                    <button
+                      type="button"
+                      className="tt-nav-arrow pressable"
+                      aria-label="Previous week"
+                      onClick={() => setWeekOffset((w) => w - 1)}
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                  )}
+
+                  <div className="tt-days">
+                    {weekDays.map((date, idx) => {
+                      const isSelected = idx === selectedDayIdx;
+                      const isToday = date.toDateString() === new Date().toDateString();
+                      return (
+                        <button
+                          key={DAY_LABELS[idx]}
+                          type="button"
+                          aria-pressed={isSelected}
+                          className={`tt-day-btn pressable${isSelected ? ' is-active' : ''}${isToday ? ' is-today' : ''}`}
+                          onClick={() => setSelectedDayIdx(idx)}
+                        >
+                          {isSelected && (
+                            <motion.span
+                              layoutId="tt-day-pill"
+                              className="tt-day-indicator"
+                              transition={TACTILE_SPRING}
+                            />
+                          )}
+                          <span className="tt-day-inner">
+                            <span className="tt-day-name">{DAY_LABELS[idx]}</span>
+                            {timetableSource === 'newton' && (
+                              <span className="tt-day-num">{date.getDate()}</span>
+                            )}
+                            {isToday && <span className="tt-today-dot" aria-hidden="true" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {timetableSource === 'newton' && (
+                    <button
+                      type="button"
+                      className="tt-nav-arrow pressable"
+                      aria-label="Next week"
+                      onClick={() => setWeekOffset((w) => w + 1)}
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  )}
+                </div>
+
+                <AnimatePresence mode="wait" initial={false}>
+                  {timetableSource === 'newton' ? (
+                    <motion.div
+                      key={`newton-${weekOffset}-${selectedDayIdx}`}
+                      className="tt-list"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={TACTILE_SPRING}
+                    >
+                      {slotsError && <div className="home-error">{slotsError}</div>}
+                      {slotsLoading && lectureSlots.length === 0 ? (
+                        <div className="tt-empty">Loading schedule...</div>
+                      ) : newtonDaySlots.length === 0 ? (
+                        <div className="tt-empty">No classes scheduled for this day.</div>
+                      ) : (
+                        newtonDaySlots.map((slot) => {
+                          const now = Date.now();
+                          const isLive =
+                            now >= slot.start_timestamp && now <= slot.end_timestamp;
+                          const isUpcoming = now < slot.start_timestamp;
+                          const statusLabel = isLive
+                            ? 'Live'
+                            : isUpcoming
+                              ? 'Upcoming'
+                              : 'Done';
+                          const hasMeta =
+                            Boolean(slot.room) || slot.additional_courses.length > 0;
+                          const hasAction = Boolean(slot.lecture_hash);
+
+                          return (
+                            <article
+                              key={slot.hash}
+                              className={`tt-card${isLive ? ' is-live' : ''}`}
+                              onMouseMove={handleTtCardPointerMove}
+                              onMouseLeave={handleTtCardPointerLeave}
+                            >
+                              <div className="tt-card-layout">
+                                <div className="tt-time-rail">
+                                  <span className="tt-time-start">
+                                    {formatClock(slot.start_timestamp)}
+                                  </span>
+                                  <span className="tt-time-end">
+                                    {formatClock(slot.end_timestamp)}
+                                  </span>
+                                </div>
+
+                                <div className="tt-card-body">
+                                  <div className="tt-card-head">
+                                    <div className="tt-card-copy">
+                                      <div className="tt-card-title-row">
+                                        <span className="tt-card-subject">
+                                          {slot.course_name}
+                                        </span>
+                                        <span
+                                          className={`tt-state-tag${isLive ? ' is-live' : isUpcoming ? ' is-upcoming' : ''}`}
+                                        >
+                                          {isLive && (
+                                            <span
+                                              className="tt-live-dot"
+                                              aria-hidden="true"
+                                            />
+                                          )}
+                                          <span>{statusLabel}</span>
+                                        </span>
+                                      </div>
+
+                                      {slot.lecture_title && (
+                                        <p className="tt-card-topic">{slot.lecture_title}</p>
+                                      )}
+                                    </div>
+
+                                    {hasAction && (
+                                      <div className="tt-card-actions">
+                                        {slot.can_join_lecture ? (
+                                          <button
+                                            type="button"
+                                            className="tt-join-btn pressable"
+                                            onMouseMove={handleTtCtaPointerMove}
+                                            onClick={() =>
+                                              openLectureWindow(
+                                                slot.course_hash,
+                                                slot.lecture_hash!,
+                                                slot.course_name
+                                              ).catch(() => {})
+                                            }
+                                          >
+                                            <span className="tt-join-inner">
+                                              <Radio size={13} />
+                                              <span>Join Live</span>
+                                            </span>
+                                          </button>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            className="tt-open-btn pressable"
+                                            onClick={() =>
+                                              openLectureWindow(
+                                                slot.course_hash,
+                                                slot.lecture_hash!,
+                                                slot.lecture_title || slot.course_name
+                                              ).catch(() => {})
+                                            }
+                                          >
+                                            <ExternalLink size={12} />
+                                            <span>Open</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {hasMeta && (
+                                    <div className="tt-card-meta">
+                                      {slot.room && (
+                                        <span className="tt-meta-pill">
+                                          <MapPin size={11} />
+                                          <span>{slot.room}</span>
+                                        </span>
+                                      )}
+                                      {slot.additional_courses.map((extra) => (
+                                        <span key={extra} className="tt-meta-tag">
+                                          {extra}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key={`sheets-${selectedDayIdx}-${selectedSheetBatch ?? 'none'}-${pickingSheetBatch ? 'pick' : 'view'}`}
+                      className="tt-list"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={TACTILE_SPRING}
+                    >
+                      {sheetError && <div className="home-error">{sheetError}</div>}
+                      {sheetLoading ? (
+                        <div className="tt-empty">Loading Google Sheet timetable...</div>
+                      ) : !sheetPayload ? (
+                        <div className="tt-empty">Coming soon to your campus.</div>
+                      ) : pickingSheetBatch ||
+                        (sheetPayload.availableBatches.length > 0 && !selectedSheetBatch) ? (
+                        <div
+                          className="tt-batch-prompt"
+                          onMouseMove={handleTtCardPointerMove}
+                          onMouseLeave={handleTtCardPointerLeave}
+                        >
+                          <div className="tt-batch-prompt-head">
+                            <span className="tt-kicker">SECTION</span>
+                            <h3 className="tt-batch-prompt-title">Choose your batch</h3>
+                            <p className="tt-batch-prompt-sub">
+                              Filter the campus sheet to show only your classes.
+                            </p>
+                          </div>
+                          <div className="tt-batch-grid">
+                            {sheetPayload.availableBatches.map((batchName) => {
+                              const isSelected = batchName === selectedSheetBatch;
+                              return (
+                                <button
+                                  key={batchName}
+                                  type="button"
+                                  aria-pressed={isSelected}
+                                  className={`tt-batch-option pressable${isSelected ? ' is-active' : ''}`}
+                                  onClick={() => {
+                                    if (campusId) {
+                                      saveSheetBatch(campusId, semesterNum, batchName);
+                                    }
+                                    setSelectedSheetBatch(batchName);
+                                    setPickingSheetBatch(false);
+                                  }}
+                                >
+                                  {batchName}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : sheetDaySlots.length === 0 ? (
+                        <div className="tt-empty">No classes scheduled for this day.</div>
+                      ) : (
+                        sheetDaySlots.map((slot) => {
+                          const hasMeta =
+                            Boolean(slot.room) || slot.batches.length > 0;
+                          return (
+                            <article
+                              key={slot.id}
+                              className="tt-card"
+                              onMouseMove={handleTtCardPointerMove}
+                              onMouseLeave={handleTtCardPointerLeave}
+                            >
+                              <div className="tt-card-layout">
+                                <div className="tt-time-rail">
+                                  <span className="tt-time-start">{slot.startTime}</span>
+                                  <span className="tt-time-end">{slot.endTime}</span>
+                                </div>
+
+                                <div className="tt-card-body">
+                                  <div className="tt-card-head">
+                                    <span className="tt-card-subject">{slot.subject}</span>
+                                  </div>
+
+                                  {hasMeta && (
+                                    <div className="tt-card-meta">
+                                      {slot.room && (
+                                        <span className="tt-meta-pill">
+                                          <MapPin size={11} />
+                                          <span>{slot.room}</span>
+                                        </span>
+                                      )}
+                                      {slot.batches.map((b) => (
+                                        <span key={b} className="tt-meta-tag">
+                                          {b}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </section>
             </motion.div>
           )}

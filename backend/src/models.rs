@@ -176,3 +176,52 @@ pub struct ContestItem {
     pub earned: f64,
     pub total: f64,
 }
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LectureSlotItem {
+    pub hash: String,
+    pub start_timestamp: i64,
+    pub end_timestamp: i64,
+    pub course_hash: String,
+    pub course_name: String,
+    pub additional_courses: Vec<String>,
+    pub instructor: Option<String>,
+    pub room: Option<String>,
+    pub is_offline: bool,
+    pub can_join_lecture: bool,
+    pub lecture_hash: Option<String>,
+    pub lecture_title: Option<String>,
+    pub status: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SheetTimetableSlot {
+    pub id: String,
+    pub day: String,
+    #[serde(rename = "dayOfWeek")]
+    pub day_of_week: Option<i64>,
+    #[serde(rename = "startTime")]
+    pub start_time: String,
+    #[serde(rename = "endTime")]
+    pub end_time: String,
+    pub subject: String,
+    pub room: Option<String>,
+    #[serde(default)]
+    pub batches: Vec<String>,
+    #[serde(rename = "isClass", default = "default_true")]
+    pub is_class: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SheetTimetablePayload {
+    pub campus: String,
+    pub sem: String,
+    #[serde(rename = "availableBatches", default)]
+    pub available_batches: Vec<String>,
+    #[serde(default)]
+    pub schedule: Vec<SheetTimetableSlot>,
+}

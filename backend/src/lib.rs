@@ -36,6 +36,8 @@ pub fn run() {
             commands::download_lecture_asset,
             commands::open_external_url,
             commands::reveal_file_in_finder,
+            commands::fetch_lecture_slots,
+            commands::fetch_sheet_timetable,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tohu");
