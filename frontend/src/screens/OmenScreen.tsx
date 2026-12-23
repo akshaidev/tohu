@@ -9,6 +9,8 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { formatDisplayError, isUnauthorizedError } from '../services/errors';
 import {
   computeMetrics,
   computeOverall,
@@ -25,6 +27,7 @@ import type { AuthSession } from '../services/session';
 interface OmenScreenProps {
   session: AuthSession;
   activeBatch: DegreeBatch | null;
+  onSessionExpired: () => void;
 }
 
 interface SimDelta {
@@ -186,7 +189,11 @@ function OmenOdometer({ pct, threshold, isShort, label }: OmenOdometerProps) {
   );
 }
 
-export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
+export function OmenScreen({
+  session,
+  activeBatch,
+  onSessionExpired,
+}: OmenScreenProps) {
   const [threshold, setThreshold] = useState<Threshold>(readAttendanceThreshold);
   const [statsMap, setStatsMap] = useState<Map<string, SubjectAttendanceStat>>(new Map());
   const [loading, setLoading] = useState(false);
@@ -230,7 +237,12 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
         setStatsMap(next);
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (cancelled) return;
+        if (isUnauthorizedError(err)) {
+          onSessionExpired();
+          return;
+        }
+        setError(formatDisplayError(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -239,7 +251,7 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
     return () => {
       cancelled = true;
     };
-  }, [session.access_token, activeBatch, refreshKey]);
+  }, [session.access_token, activeBatch, refreshKey, onSessionExpired]);
 
   function handleThresholdChange(next: Threshold) {
     setThreshold(next);
@@ -411,9 +423,11 @@ export function OmenScreen({ session, activeBatch }: OmenScreenProps) {
           </header>
 
           {error && (
-            <div className="home-error" role="alert">
-              {error}
-            </div>
+            <ErrorBanner
+              message={error}
+              retrying={loading}
+              onRetry={() => setRefreshKey((k) => k + 1)}
+            />
           )}
 
           <section

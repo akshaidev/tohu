@@ -42,12 +42,157 @@
 }
 
 .home-error {
-  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 10px 10px 14px;
   border-radius: var(--radius-control);
   background-color: var(--danger-soft);
+  border: 1px solid rgba(145, 58, 52, 0.2);
   color: var(--danger);
   font-size: 0.9rem;
-  align-self: flex-start;
+  line-height: 1.4;
+}
+
+html[data-theme='moonlit'] .home-error {
+  border-color: rgba(242, 139, 130, 0.24);
+}
+
+.home-error-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.home-error-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(145, 58, 52, 0.28);
+  background-color: rgba(255, 252, 246, 0.72);
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.home-error-retry:hover:not(:disabled) {
+  background-color: rgba(145, 58, 52, 0.12);
+  border-color: rgba(145, 58, 52, 0.42);
+}
+
+.home-error-retry:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+html[data-theme='moonlit'] .home-error-retry {
+  border-color: rgba(242, 139, 130, 0.34);
+  background-color: rgba(15, 22, 35, 0.55);
+}
+
+html[data-theme='moonlit'] .home-error-retry:hover:not(:disabled) {
+  background-color: rgba(242, 139, 130, 0.18);
+  border-color: rgba(242, 139, 130, 0.52);
+}
+
+.session-expired-shell {
+  align-items: center;
+  justify-content: center;
+  padding: 68px 1.5rem 2.5rem;
+}
+
+.session-expired-card {
+  position: relative;
+  z-index: 2;
+  width: min(100%, 440px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.9rem;
+  padding: 2.35rem 2.2rem 2.15rem;
+  border-radius: 1.5rem;
+  border: 1px solid var(--login-border);
+  background: var(--login-surface);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: var(--login-card-shadow);
+}
+
+.session-expired-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--login-danger-ink);
+  background: var(--login-danger-bg);
+  border: 1px solid var(--login-danger-border);
+  margin-bottom: 0.2rem;
+}
+
+.session-expired-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.85rem;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--login-ink);
+}
+
+.session-expired-desc {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--login-ink-secondary);
+}
+
+.session-expired-btn {
+  margin-top: 0.65rem;
+  height: 42px;
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--login-border-strong);
+  background: var(--login-cta-bg);
+  color: var(--login-cta-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: var(--login-cta-shadow);
+  cursor: pointer;
+  transition: filter 160ms ease, transform 140ms ease;
+}
+
+.session-expired-btn:hover {
+  filter: brightness(1.06);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .session-expired-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--login-surface-solid) !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .home-error,
+  .home-error-retry,
+  .session-expired-card {
+    border-width: 1.5px;
+    border-color: currentColor;
+  }
 }
 
 .home-overview {

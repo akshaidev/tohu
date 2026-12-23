@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { formatDisplayError, isUnauthorizedError } from '../services/errors';
 import {
   fetchManifest,
   fetchNewtonLeaderboard,
@@ -47,6 +49,7 @@ interface MonthOption {
 interface CampusScreenProps {
   session: AuthSession;
   activeBatch: DegreeBatch | null;
+  onSessionExpired: () => void;
 }
 
 function buildRecentMonths(count = 6): MonthOption[] {
@@ -82,7 +85,11 @@ function getInitials(name: string): string {
 const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 const EVENT_CATEGORIES: EventCategory[] = ['Personal', 'IA', 'Mid-Sem', 'End-Sem', 'Holiday'];
 
-export function CampusScreen({ session, activeBatch }: CampusScreenProps) {
+export function CampusScreen({
+  session,
+  activeBatch,
+  onSessionExpired,
+}: CampusScreenProps) {
   const [section, setSection] = useState<CampusSection>('calendar');
   const [manifest, setManifest] = useState<Record<string, unknown> | null>(readCachedManifest);
   const [customEvents, setCustomEvents] = useState<CustomCalendarEvent[]>(readCustomEvents);
@@ -168,7 +175,11 @@ export function CampusScreen({ session, activeBatch }: CampusScreenProps) {
         }
       } catch (err) {
         if (reqId === lbRequestIdRef.current) {
-          setLbError(String(err));
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setLbError(formatDisplayError(err));
         }
       } finally {
         if (reqId === lbRequestIdRef.current) {
@@ -178,7 +189,7 @@ export function CampusScreen({ session, activeBatch }: CampusScreenProps) {
         }
       }
     },
-    [activeBatch, session.access_token, lbPeriod, selectedMonth]
+    [activeBatch, session.access_token, lbPeriod, selectedMonth, onSessionExpired]
   );
 
   useEffect(() => {
@@ -677,9 +688,11 @@ export function CampusScreen({ session, activeBatch }: CampusScreenProps) {
                 </div>
 
                 {lbError && (
-                  <div className="home-error" role="alert">
-                    {lbError}
-                  </div>
+                  <ErrorBanner
+                    message={lbError}
+                    retrying={lbLoading || lbLoadingMore}
+                    onRetry={() => loadLeaderboardPage(lbEntries.length === 0)}
+                  />
                 )}
 
                 {lbUser && (

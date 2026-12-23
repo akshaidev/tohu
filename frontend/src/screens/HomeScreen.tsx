@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { formatDisplayError, isUnauthorizedError } from '../services/errors';
 import {
   downloadLectureAsset,
   fetchAllLectures,
@@ -51,6 +53,8 @@ interface HomeScreenProps {
   session: AuthSession;
   activeBatch: DegreeBatch | null;
   batchError: string | null;
+  onRetryBatches: () => void;
+  onSessionExpired: () => void;
 }
 
 interface ArcGaugeProps {
@@ -286,12 +290,19 @@ function isSheetSlotVisible(slot: SheetTimetableSlot, selectedBatch: string | nu
   return slot.batches.some((b) => b.trim().toUpperCase() === target);
 }
 
-export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps) {
+export function HomeScreen({
+  session,
+  activeBatch,
+  batchError,
+  onRetryBatches,
+  onSessionExpired,
+}: HomeScreenProps) {
   const [view, setView] = useState<HomeView>('overview');
 
   const [metrics, setMetrics] = useState<BatchPerformanceMetrics | null>(null);
   const [loading, setLoading] = useState(false);
   const [perfError, setPerfError] = useState<string | null>(null);
+  const [perfRetryKey, setPerfRetryKey] = useState(0);
 
   const [lectures, setLectures] = useState<LectureItem[] | null>(null);
   const [assignments, setAssignments] = useState<AssignmentItem[] | null>(null);
@@ -300,12 +311,14 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
 
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailRetryKey, setDetailRetryKey] = useState(0);
 
   const [lectureSubjectFilter, setLectureSubjectFilter] = useState<string>('ALL');
   const [selectedLecture, setSelectedLecture] = useState<LectureItem | null>(null);
   const [downloadingAssets, setDownloadingAssets] = useState<Record<string, boolean>>({});
   const [downloadedAssets, setDownloadedAssets] = useState<Record<string, string>>({});
   const [assetError, setAssetError] = useState<string | null>(null);
+  const [failedAsset, setFailedAsset] = useState<LectureAsset | null>(null);
   const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
   const [contestFilter, setContestFilter] = useState<AttemptFilter>('all');
   const [quizFilter, setQuizFilter] = useState<AttemptFilter>('all');
@@ -320,6 +333,7 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
   const [lectureSlots, setLectureSlots] = useState<LectureSlotItem[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [slotsRetryKey, setSlotsRetryKey] = useState(0);
 
   const [sheetPayload, setSheetPayload] = useState<SheetTimetablePayload | null>(null);
   const [sheetFetched, setSheetFetched] = useState(false);
@@ -379,7 +393,12 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
         if (!cancelled) setLectureSlots(data);
       })
       .catch((err) => {
-        if (!cancelled) setSlotsError(String(err));
+        if (cancelled) return;
+        if (isUnauthorizedError(err)) {
+          onSessionExpired();
+          return;
+        }
+        setSlotsError(formatDisplayError(err));
       })
       .finally(() => {
         if (!cancelled) setSlotsLoading(false);
@@ -388,7 +407,7 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
     return () => {
       cancelled = true;
     };
-  }, [session.access_token, activeBatch, weekDays]);
+  }, [session.access_token, activeBatch, weekDays, slotsRetryKey, onSessionExpired]);
 
   useEffect(() => {
     if (timetableSource !== 'sheets' || sheetFetched) return;
@@ -421,7 +440,7 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
       })
       .catch((err) => {
         if (!cancelled) {
-          setSheetError(String(err));
+          setSheetError(formatDisplayError(err));
           setSheetFetched(true);
         }
       })
@@ -508,6 +527,7 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
     setSelectedLecture(null);
     setDownloadedAssets({});
     setAssetError(null);
+    setFailedAsset(null);
     setDetailError(null);
 
     if (!activeBatch) {
@@ -524,7 +544,12 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
         if (!cancelled) setMetrics(data);
       })
       .catch((err) => {
-        if (!cancelled) setPerfError(String(err));
+        if (cancelled) return;
+        if (isUnauthorizedError(err)) {
+          onSessionExpired();
+          return;
+        }
+        setPerfError(formatDisplayError(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -533,7 +558,7 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
     return () => {
       cancelled = true;
     };
-  }, [session.access_token, activeBatch]);
+  }, [session.access_token, activeBatch, perfRetryKey, onSessionExpired]);
 
   useEffect(() => {
     if (!activeBatch || view === 'overview') return;
@@ -548,7 +573,12 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
           if (!cancelled) setLectures(data);
         })
         .catch((err) => {
-          if (!cancelled) setDetailError(String(err));
+          if (cancelled) return;
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setDetailError(formatDisplayError(err));
         })
         .finally(() => {
           if (!cancelled) setDetailLoading(false);
@@ -560,7 +590,12 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
           if (!cancelled) setAssignments(data);
         })
         .catch((err) => {
-          if (!cancelled) setDetailError(String(err));
+          if (cancelled) return;
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setDetailError(formatDisplayError(err));
         })
         .finally(() => {
           if (!cancelled) setDetailLoading(false);
@@ -572,7 +607,12 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
           if (!cancelled) setAssessments(data);
         })
         .catch((err) => {
-          if (!cancelled) setDetailError(String(err));
+          if (cancelled) return;
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setDetailError(formatDisplayError(err));
         })
         .finally(() => {
           if (!cancelled) setDetailLoading(false);
@@ -584,7 +624,12 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
           if (!cancelled) setContests(data);
         })
         .catch((err) => {
-          if (!cancelled) setDetailError(String(err));
+          if (cancelled) return;
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setDetailError(formatDisplayError(err));
         })
         .finally(() => {
           if (!cancelled) setDetailLoading(false);
@@ -594,20 +639,32 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
     return () => {
       cancelled = true;
     };
-  }, [view, activeBatch, session.access_token, lectures, assignments, assessments, contests]);
+  }, [
+    view,
+    activeBatch,
+    session.access_token,
+    lectures,
+    assignments,
+    assessments,
+    contests,
+    detailRetryKey,
+    onSessionExpired,
+  ]);
 
   const handleAssetAction = async (asset: LectureAsset) => {
     const url = getAssetUrl(asset);
     if (!url) return;
 
     setAssetError(null);
+    setFailedAsset(null);
     const isUpload = Boolean(asset.user_upload?.url);
 
     if (!isUpload) {
       try {
         await openExternalUrl(url);
       } catch (err) {
-        setAssetError(String(err));
+        setAssetError(formatDisplayError(err));
+        setFailedAsset(asset);
       }
       return;
     }
@@ -619,7 +676,8 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
         return;
       } catch (err) {
         if (String(err) !== 'FILE_NOT_FOUND') {
-          setAssetError(String(err));
+          setAssetError(formatDisplayError(err));
+          setFailedAsset(asset);
           return;
         }
         setDownloadedAssets((prev) => {
@@ -638,7 +696,8 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
       );
       setDownloadedAssets((prev) => ({ ...prev, [asset.hash]: savedPath }));
     } catch (err) {
-      setAssetError(String(err));
+      setAssetError(formatDisplayError(err));
+      setFailedAsset(asset);
     } finally {
       setDownloadingAssets((prev) => {
         const next = { ...prev };
@@ -742,9 +801,14 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
               </header>
 
               {(batchError || perfError) && (
-                <div className="home-error" role="alert">
-                  {batchError || perfError}
-                </div>
+                <ErrorBanner
+                  message={batchError || perfError!}
+                  retrying={loading}
+                  onRetry={() => {
+                    if (batchError) onRetryBatches();
+                    if (perfError) setPerfRetryKey((k) => k + 1);
+                  }}
+                />
               )}
 
               <section className="home-overview" aria-label="Performance and attendance">
@@ -1003,7 +1067,13 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                       exit={{ opacity: 0, y: -4 }}
                       transition={TACTILE_SPRING}
                     >
-                      {slotsError && <div className="home-error">{slotsError}</div>}
+                      {slotsError && (
+                        <ErrorBanner
+                          message={slotsError}
+                          retrying={slotsLoading}
+                          onRetry={() => setSlotsRetryKey((k) => k + 1)}
+                        />
+                      )}
                       {slotsLoading && lectureSlots.length === 0 ? (
                         <div className="tt-empty">Loading schedule...</div>
                       ) : newtonDaySlots.length === 0 ? (
@@ -1135,7 +1205,16 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                       exit={{ opacity: 0, y: -4 }}
                       transition={TACTILE_SPRING}
                     >
-                      {sheetError && <div className="home-error">{sheetError}</div>}
+                      {sheetError && (
+                        <ErrorBanner
+                          message={sheetError}
+                          retrying={sheetLoading}
+                          onRetry={() => {
+                            setSheetError(null);
+                            setSheetFetched(false);
+                          }}
+                        />
+                      )}
                       {sheetLoading ? (
                         <div className="tt-empty">Loading Google Sheet timetable...</div>
                       ) : !sheetPayload ? (
@@ -1303,7 +1382,13 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                 <span className="lecture-legend-item is-both">Recording &amp; Assets</span>
               </div>
 
-              {detailError && <div className="home-error">{detailError}</div>}
+              {detailError && (
+                <ErrorBanner
+                  message={detailError}
+                  retrying={detailLoading}
+                  onRetry={() => setDetailRetryKey((k) => k + 1)}
+                />
+              )}
 
               <div className={`lectures-split${selectedLecture ? ' is-split' : ''}`}>
                 <div className="detail-table">
@@ -1468,9 +1553,14 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                               })}
                             </div>
                             {assetError && (
-                              <p className="lecture-asset-error" role="alert">
-                                {assetError}
-                              </p>
+                              <ErrorBanner
+                                message={assetError}
+                                onRetry={
+                                  failedAsset
+                                    ? () => handleAssetAction(failedAsset)
+                                    : undefined
+                                }
+                              />
                             )}
                           </>
                         );
@@ -1540,7 +1630,13 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                 <span className="detail-count">{filteredAssignments.length} assignments</span>
               </div>
 
-              {detailError && <div className="home-error">{detailError}</div>}
+              {detailError && (
+                <ErrorBanner
+                  message={detailError}
+                  retrying={detailLoading}
+                  onRetry={() => setDetailRetryKey((k) => k + 1)}
+                />
+              )}
 
               <div className="detail-table">
                 <div className="detail-table-head detail-cols-assignments">
@@ -1656,7 +1752,13 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                 <span className="detail-count">{filteredContests.length} contests</span>
               </div>
 
-              {detailError && <div className="home-error">{detailError}</div>}
+              {detailError && (
+                <ErrorBanner
+                  message={detailError}
+                  retrying={detailLoading}
+                  onRetry={() => setDetailRetryKey((k) => k + 1)}
+                />
+              )}
 
               <div className="detail-table">
                 <div className="detail-table-head detail-cols-assignments">
@@ -1765,7 +1867,13 @@ export function HomeScreen({ session, activeBatch, batchError }: HomeScreenProps
                 <span className="detail-count">{filteredQuizzes.length} quizzes</span>
               </div>
 
-              {detailError && <div className="home-error">{detailError}</div>}
+              {detailError && (
+                <ErrorBanner
+                  message={detailError}
+                  retrying={detailLoading}
+                  onRetry={() => setDetailRetryKey((k) => k + 1)}
+                />
+              )}
 
               <div className="detail-table">
                 <div className="detail-table-head detail-cols-assignments">

@@ -112,7 +112,7 @@ impl NewtonClient {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         let status = response.status();
         let body = response
@@ -186,7 +186,7 @@ impl NewtonClient {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         let status = response.status();
         let body = response
@@ -233,7 +233,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         let status = response.status();
         if status.as_u16() == 401 {
@@ -307,7 +307,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -323,7 +323,7 @@ impl NewtonClient {
         let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| format!("Invalid course payload: {}", e))?;
+            .map_err(|_| "Invalid course payload".to_string())?;
 
         let courses: Vec<&serde_json::Value> = if let Some(arr) = data.as_array() {
             arr.iter().collect()
@@ -509,7 +509,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -525,7 +525,7 @@ impl NewtonClient {
         let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| format!("Invalid performance payload: {}", e))?;
+            .map_err(|_| "Invalid performance payload".to_string())?;
 
         let num = |key: &str| data.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
 
@@ -577,7 +577,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -589,7 +589,7 @@ impl NewtonClient {
         let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| format!("Invalid lectures payload: {}", e))?;
+            .map_err(|_| "Invalid lectures payload".to_string())?;
 
         let count = data.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         let results: Vec<LectureItem> = data
@@ -627,8 +627,10 @@ impl NewtonClient {
             }
 
             for handle in handles {
-                if let Ok(Ok((mut page, _))) = handle.await {
-                    all.append(&mut page);
+                match handle.await {
+                    Ok(Ok((mut page, _))) => all.append(&mut page),
+                    Ok(Err(err)) if err == "UNAUTHORIZED" => return Err(err),
+                    _ => {}
                 }
             }
         }
@@ -653,7 +655,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -665,7 +667,7 @@ impl NewtonClient {
         let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| format!("Invalid assignments payload: {}", e))?;
+            .map_err(|_| "Invalid assignments payload".to_string())?;
 
         let results: Vec<AssignmentItem> = data
             .get("results")
@@ -691,7 +693,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -703,7 +705,7 @@ impl NewtonClient {
         let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| format!("Invalid assessments payload: {}", e))?;
+            .map_err(|_| "Invalid assessments payload".to_string())?;
 
         let results: Vec<AssessmentItem> = data
             .get("results")
@@ -739,12 +741,12 @@ impl NewtonClient {
 
         let assign_res = assign_task
             .await
-            .map_err(|e| format!("Task join error: {}", e))?
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?
+            .map_err(|_| "Network error".to_string())?;
         let quiz_res = quiz_task
             .await
-            .map_err(|e| format!("Task join error: {}", e))?
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?
+            .map_err(|_| "Network error".to_string())?;
 
         if assign_res.status().as_u16() == 401 || quiz_res.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -765,11 +767,11 @@ impl NewtonClient {
         let assign_data: serde_json::Value = assign_res
             .json()
             .await
-            .map_err(|e| format!("Invalid assignment contests payload: {}", e))?;
+            .map_err(|_| "Invalid assignment contests payload".to_string())?;
         let quiz_data: serde_json::Value = quiz_res
             .json()
             .await
-            .map_err(|e| format!("Invalid quiz contests payload: {}", e))?;
+            .map_err(|_| "Invalid quiz contests payload".to_string())?;
 
         let mut contests: Vec<ContestItem> = Vec::new();
 
@@ -912,7 +914,7 @@ impl NewtonClient {
         url: &str,
         preferred_name: Option<&str>,
     ) -> Result<String, String> {
-        let parsed = Url::parse(url).map_err(|e| format!("Invalid asset URL: {}", e))?;
+        let parsed = Url::parse(url).map_err(|_| "Invalid asset URL".to_string())?;
         if !matches!(parsed.scheme(), "http" | "https") {
             return Err("Only http and https URLs can be downloaded".to_string());
         }
@@ -924,7 +926,7 @@ impl NewtonClient {
             .header(ACCEPT, HeaderValue::from_static("*/*"))
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if !response.status().is_success() {
             return Err(format!(
@@ -969,7 +971,7 @@ impl NewtonClient {
         let bytes = response
             .bytes()
             .await
-            .map_err(|e| format!("Failed to read asset bytes: {}", e))?;
+            .map_err(|_| "Failed to read asset bytes".to_string())?;
 
         let (dest, mut file) = create_unique_file(&downloads_dir, &base_name)?;
         if let Err(e) = file.write_all(&bytes) {
@@ -1001,7 +1003,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -1016,7 +1018,7 @@ impl NewtonClient {
         let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| format!("Invalid lecture slots payload: {}", e))?;
+            .map_err(|_| "Invalid lecture slots payload".to_string())?;
 
         let raw_list = if let Some(arr) = data.as_array() {
             arr.clone()
@@ -1137,7 +1139,7 @@ impl NewtonClient {
             .header(ACCEPT, HeaderValue::from_static("application/json"))
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 404 {
             return Ok(None);
@@ -1153,7 +1155,7 @@ impl NewtonClient {
         let payload: SheetTimetablePayload = response
             .json()
             .await
-            .map_err(|e| format!("Invalid timetable payload: {}", e))?;
+            .map_err(|_| "Invalid timetable payload".to_string())?;
 
         if payload.schedule.is_empty() {
             return Ok(None);
@@ -1169,7 +1171,7 @@ impl NewtonClient {
             .header(ACCEPT, HeaderValue::from_static("application/json"))
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if !response.status().is_success() {
             return Err(format!(
@@ -1181,7 +1183,7 @@ impl NewtonClient {
         response
             .json::<serde_json::Value>()
             .await
-            .map_err(|e| format!("Invalid manifest payload: {}", e))
+            .map_err(|_| "Invalid manifest payload".to_string())
     }
 
     fn parse_leaderboard_entry(item: &serde_json::Value) -> Option<LeaderboardEntry> {
@@ -1261,7 +1263,7 @@ impl NewtonClient {
             .headers(headers)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         if response.status().as_u16() == 401 {
             return Err("UNAUTHORIZED".to_string());
@@ -1276,7 +1278,7 @@ impl NewtonClient {
         let data: serde_json::Value = response
             .json()
             .await
-            .map_err(|e| format!("Invalid leaderboard payload: {}", e))?;
+            .map_err(|_| "Invalid leaderboard payload".to_string())?;
 
         let count = data.get("count").and_then(|v| v.as_i64()).unwrap_or(0);
         let has_next = data
@@ -1330,7 +1332,7 @@ impl NewtonClient {
                     .headers(headers)
                     .send()
                     .await
-                    .map_err(|e| format!("Network error: {}", e))?;
+                    .map_err(|_| "Network error".to_string())?;
 
                 if res.status().as_u16() == 401 {
                     return Err("UNAUTHORIZED".to_string());
@@ -1365,12 +1367,20 @@ impl NewtonClient {
         }
 
         let mut stats = Vec::new();
+        let mut last_network_err: Option<String> = None;
         for handle in handles {
             match handle.await {
                 Ok(Ok(Some(stat))) => stats.push(stat),
                 Ok(Ok(None)) => {}
                 Ok(Err(err)) if err == "UNAUTHORIZED" => return Err(err),
+                Ok(Err(err)) => last_network_err = Some(err),
                 _ => {}
+            }
+        }
+
+        if stats.is_empty() && !subject_hashes.is_empty() {
+            if let Some(err) = last_network_err {
+                return Err(err);
             }
         }
 
@@ -1385,7 +1395,7 @@ impl NewtonClient {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| format!("Network error: {}", e))?;
+            .map_err(|_| "Network error".to_string())?;
 
         let status = response.status();
         let body = response

@@ -45,6 +45,7 @@ import {
   warmRecaptchaWorker,
 } from '../services/bridge';
 import type { AuthSession } from '../services/session';
+import { formatDisplayError } from '../services/errors';
 
 type AuthMode = 'phone' | 'email';
 type ThemeKind = 'dawn' | 'moonlit';
@@ -199,7 +200,7 @@ function setAppTheme(target: ThemeKind, current: ThemeKind): void {
   try { localStorage.setItem('tohu_theme', target); } catch { /* ignore */ }
 }
 
-function useReducedMotionPref(): boolean {
+export function useReducedMotionPref(): boolean {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -212,7 +213,7 @@ function useReducedMotionPref(): boolean {
   return reduced;
 }
 
-function usePointerField(): React.RefObject<PointerFieldState> {
+export function usePointerField(): React.RefObject<PointerFieldState> {
   const ref = useRef<PointerFieldState>({
     x: -9999, y: -9999, nx: 0, ny: 0, vx: 0, vy: 0, lastMoveAt: 0, active: false, isTouch: false,
   });
@@ -762,7 +763,7 @@ const GARDEN_ETCH_PALETTE: EtchPalette = {
   opacity: 0.72,
 };
 
-function GardenAtmosphere({ pointerRef, reducedMotion }: { pointerRef: React.RefObject<PointerFieldState>; reducedMotion: boolean }) {
+export function GardenAtmosphere({ pointerRef, reducedMotion }: { pointerRef: React.RefObject<PointerFieldState>; reducedMotion: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const topLeftBranchRef = useRef<SVGSVGElement | null>(null);
   const bottomRightBranchRef = useRef<SVGSVGElement | null>(null);
@@ -1012,7 +1013,7 @@ const MIDNIGHT_ETCH_PALETTE: EtchPalette = {
   opacity: 0.85,
 };
 
-function MidnightAtmosphere({ pointerRef, reducedMotion }: { pointerRef: React.RefObject<PointerFieldState>; reducedMotion: boolean }) {
+export function MidnightAtmosphere({ pointerRef, reducedMotion }: { pointerRef: React.RefObject<PointerFieldState>; reducedMotion: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const etchRef = useRef<HTMLDivElement | null>(null);
 
@@ -1534,7 +1535,7 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
 
   const raiseError = useCallback(
     (message: string) => {
-      setError(message); setErrorSeq((n) => n + 1); playSound(soundEnabled, 'error');
+      setError(formatDisplayError(message)); setErrorSeq((n) => n + 1); playSound(soundEnabled, 'error');
       if (!reducedMotion) {
         void cardControls.start({ x: [0, -9, 8, -6, 4, -2, 0], transition: { duration: 0.44, ease: [0.36, 0.07, 0.19, 0.97] } });
       }

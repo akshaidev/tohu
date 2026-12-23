@@ -8,7 +8,9 @@ import { HomeScreen } from './screens/HomeScreen';
 import { AcademicsScreen } from './screens/AcademicsScreen';
 import { CampusScreen } from './screens/CampusScreen';
 import { OmenScreen } from './screens/OmenScreen';
+import { SessionExpiredScreen } from './screens/SessionExpiredScreen';
 import { applyTheme, readInitialTheme, type ThemeMode } from './configuration/theme';
+import { formatDisplayError, isUnauthorizedError } from './services/errors';
 import {
   clearStoredSession,
   readStoredSession,
@@ -42,15 +44,26 @@ export function App() {
   const [selectedBatchHash, setSelectedBatchHashState] = useState<string | null>(null);
   const [loadingBatches, setLoadingBatches] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchRetryKey, setBatchRetryKey] = useState(0);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
+  const handleSessionExpired = useCallback(() => {
+    setSessionExpired(true);
+  }, []);
+
+  const handleRetryBatches = useCallback(() => {
+    setBatchRetryKey((k) => k + 1);
+  }, []);
+
   const handleSignOut = useCallback(() => {
     clearStoredSession();
     clearSelectedBatchHash();
     setSession(null);
+    setSessionExpired(false);
     setActiveTab('home');
     setBatches([]);
     setSelectedBatchHashState(null);
@@ -70,16 +83,17 @@ export function App() {
       .then((fresh) => {
         saveStoredSession(fresh);
         setSession(fresh);
+        setSessionExpired(false);
       })
       .catch((err) => {
-        if (String(err) === 'UNAUTHORIZED') {
-          handleSignOut();
+        if (isUnauthorizedError(err)) {
+          handleSessionExpired();
         }
       });
-  }, [handleSignOut]);
+  }, [handleSessionExpired]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || sessionExpired) return;
 
     let cancelled = false;
     setLoadingBatches(true);
@@ -100,11 +114,11 @@ export function App() {
       })
       .catch((err) => {
         if (cancelled) return;
-        if (String(err) === 'UNAUTHORIZED') {
-          handleSignOut();
+        if (isUnauthorizedError(err)) {
+          handleSessionExpired();
           return;
         }
-        setBatchError(String(err));
+        setBatchError(formatDisplayError(err));
       })
       .finally(() => {
         if (!cancelled) {
@@ -115,7 +129,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [session, handleSignOut]);
+  }, [session, sessionExpired, batchRetryKey, handleSessionExpired]);
 
   const beginThemeTransition = useCallback(
     (targetTheme: ThemeMode, origin?: TransitionOrigin) => {
@@ -147,6 +161,7 @@ export function App() {
 
   const handleAuthenticated = useCallback((nextSession: AuthSession) => {
     saveStoredSession(nextSession);
+    setSessionExpired(false);
     setSession(nextSession);
   }, []);
 
@@ -159,10 +174,10 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className={session ? 'app-root portal-mode' : 'app-root'}>
-        {session && <PortalAtmosphere theme={theme} />}
+      <div className={session && !sessionExpired ? 'app-root portal-mode' : 'app-root'}>
+        {session && !sessionExpired && <PortalAtmosphere theme={theme} />}
         <WindowBar
-          session={session}
+          session={sessionExpired ? null : session}
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           theme={theme}
@@ -174,17 +189,33 @@ export function App() {
           onSignOut={handleSignOut}
         />
         {session ? (
-          activeTab === 'academics' ? (
-            <AcademicsScreen session={session} activeBatch={activeBatch} />
+          sessionExpired ? (
+            <SessionExpiredScreen theme={theme} onConfirm={handleSignOut} />
+          ) : activeTab === 'academics' ? (
+            <AcademicsScreen
+              session={session}
+              activeBatch={activeBatch}
+              onSessionExpired={handleSessionExpired}
+            />
           ) : activeTab === 'campus' ? (
-            <CampusScreen session={session} activeBatch={activeBatch} />
+            <CampusScreen
+              session={session}
+              activeBatch={activeBatch}
+              onSessionExpired={handleSessionExpired}
+            />
           ) : activeTab === 'omen' ? (
-            <OmenScreen session={session} activeBatch={activeBatch} />
+            <OmenScreen
+              session={session}
+              activeBatch={activeBatch}
+              onSessionExpired={handleSessionExpired}
+            />
           ) : (
             <HomeScreen
               session={session}
               activeBatch={activeBatch}
               batchError={batchError}
+              onRetryBatches={handleRetryBatches}
+              onSessionExpired={handleSessionExpired}
             />
           )
         ) : (

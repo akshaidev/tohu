@@ -388,7 +388,7 @@ pub async fn download_lecture_asset(
 
 #[tauri::command]
 pub fn open_external_url(url: String) -> Result<(), String> {
-    let parsed = Url::parse(&url).map_err(|e| format!("Invalid URL: {}", e))?;
+    let parsed = Url::parse(&url).map_err(|_| "Invalid URL".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("Only http and https URLs can be opened".to_string());
     }

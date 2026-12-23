@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
+import { ErrorBanner } from '../components/ErrorBanner';
+import { formatDisplayError, isUnauthorizedError } from '../services/errors';
 import {
   downloadLectureAsset,
   fetchAllLectures,
@@ -44,6 +46,7 @@ type AttemptFilter = 'all' | 'attempted' | 'missed';
 interface AcademicsScreenProps {
   session: AuthSession;
   activeBatch: DegreeBatch | null;
+  onSessionExpired: () => void;
 }
 
 function formatShortDate(value?: string | number | null): string {
@@ -265,7 +268,11 @@ function AttendanceOdometer({ stats, loading, label, isCombined }: AttendanceOdo
   );
 }
 
-export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) {
+export function AcademicsScreen({
+  session,
+  activeBatch,
+  onSessionExpired,
+}: AcademicsScreenProps) {
   const subjects = activeBatch?.subjects ?? [];
   const [combinations, setCombinations] = useState<SubjectCombination[]>(() =>
     activeBatch ? readCombinations(activeBatch.hash) : []
@@ -303,6 +310,9 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
   const [loadingQuizzes, setLoadingQuizzes] = useState(false);
   const [loadingContests, setLoadingContests] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lecturesRetryKey, setLecturesRetryKey] = useState(0);
+  const [tabRetryKey, setTabRetryKey] = useState(0);
+  const [failedAsset, setFailedAsset] = useState<LectureAsset | null>(null);
 
   useEffect(() => {
     const loaded = activeBatch ? readCombinations(activeBatch.hash) : [];
@@ -312,6 +322,7 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
     setSelectedLecture(null);
     setDownloadedAssets({});
     setAssetError(null);
+    setFailedAsset(null);
     setLectures(null);
     setAssignments(null);
     setAssessments(null);
@@ -356,7 +367,12 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
         if (!cancelled) setLectures(data);
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (cancelled) return;
+        if (isUnauthorizedError(err)) {
+          onSessionExpired();
+          return;
+        }
+        setError(formatDisplayError(err));
       })
       .finally(() => {
         if (!cancelled) setLoadingLectures(false);
@@ -365,7 +381,7 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
     return () => {
       cancelled = true;
     };
-  }, [activeBatch, session.access_token]);
+  }, [activeBatch, session.access_token, lecturesRetryKey, onSessionExpired]);
 
   useEffect(() => {
     if (!activeBatch) return;
@@ -380,7 +396,12 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
           if (!cancelled) setAssignments(data);
         })
         .catch((err) => {
-          if (!cancelled) setError(String(err));
+          if (cancelled) return;
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setError(formatDisplayError(err));
         })
         .finally(() => {
           if (!cancelled) setLoadingAssignments(false);
@@ -392,7 +413,12 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
           if (!cancelled) setAssessments(data);
         })
         .catch((err) => {
-          if (!cancelled) setError(String(err));
+          if (cancelled) return;
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setError(formatDisplayError(err));
         })
         .finally(() => {
           if (!cancelled) setLoadingQuizzes(false);
@@ -404,7 +430,12 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
           if (!cancelled) setContests(data);
         })
         .catch((err) => {
-          if (!cancelled) setError(String(err));
+          if (cancelled) return;
+          if (isUnauthorizedError(err)) {
+            onSessionExpired();
+            return;
+          }
+          setError(formatDisplayError(err));
         })
         .finally(() => {
           if (!cancelled) setLoadingContests(false);
@@ -414,20 +445,31 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
     return () => {
       cancelled = true;
     };
-  }, [activeTab, activeBatch, session.access_token, assignments, assessments, contests]);
+  }, [
+    activeTab,
+    activeBatch,
+    session.access_token,
+    assignments,
+    assessments,
+    contests,
+    tabRetryKey,
+    onSessionExpired,
+  ]);
 
   const handleAssetAction = async (asset: LectureAsset) => {
     const url = getAssetUrl(asset);
     if (!url) return;
 
     setAssetError(null);
+    setFailedAsset(null);
     const isUpload = Boolean(asset.user_upload?.url);
 
     if (!isUpload) {
       try {
         await openExternalUrl(url);
       } catch (err) {
-        setAssetError(String(err));
+        setAssetError(formatDisplayError(err));
+        setFailedAsset(asset);
       }
       return;
     }
@@ -439,7 +481,8 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
         return;
       } catch (err) {
         if (String(err) !== 'FILE_NOT_FOUND') {
-          setAssetError(String(err));
+          setAssetError(formatDisplayError(err));
+          setFailedAsset(asset);
           return;
         }
         setDownloadedAssets((prev) => {
@@ -458,7 +501,8 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
       );
       setDownloadedAssets((prev) => ({ ...prev, [asset.hash]: savedPath }));
     } catch (err) {
-      setAssetError(String(err));
+      setAssetError(formatDisplayError(err));
+      setFailedAsset(asset);
     } finally {
       setDownloadingAssets((prev) => {
         const next = { ...prev };
@@ -819,9 +863,19 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
             </div>
 
             {error && (
-              <div className="home-error" role="alert">
-                {error}
-              </div>
+              <ErrorBanner
+                message={error}
+                retrying={
+                  loadingLectures ||
+                  loadingAssignments ||
+                  loadingQuizzes ||
+                  loadingContests
+                }
+                onRetry={() => {
+                  if (lectures === null) setLecturesRetryKey((k) => k + 1);
+                  setTabRetryKey((k) => k + 1);
+                }}
+              />
             )}
 
             <AnimatePresence mode="wait" initial={false}>
@@ -1019,9 +1073,14 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
                                   })}
                                 </div>
                                 {assetError && (
-                                  <p className="lecture-asset-error" role="alert">
-                                    {assetError}
-                                  </p>
+                                  <ErrorBanner
+                                    message={assetError}
+                                    onRetry={
+                                      failedAsset
+                                        ? () => handleAssetAction(failedAsset)
+                                        : undefined
+                                    }
+                                  />
                                 )}
                               </>
                             );
@@ -1047,9 +1106,12 @@ export function AcademicsScreen({ session, activeBatch }: AcademicsScreenProps) 
                   </div>
 
                   {assetError && (
-                    <div className="home-error" role="alert">
-                      {assetError}
-                    </div>
+                    <ErrorBanner
+                      message={assetError}
+                      onRetry={
+                        failedAsset ? () => handleAssetAction(failedAsset) : undefined
+                      }
+                    />
                   )}
 
                   {loadingLectures && !lectures ? (
