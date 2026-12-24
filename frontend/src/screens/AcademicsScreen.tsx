@@ -10,6 +10,7 @@ import {
   FileText,
   Layers,
   Loader2,
+  Search,
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
@@ -294,6 +295,8 @@ export function AcademicsScreen({
   const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [quizFilter, setQuizFilter] = useState<AttemptFilter>('all');
   const [contestFilter, setContestFilter] = useState<AttemptFilter>('all');
+  const [assignmentSearch, setAssignmentSearch] = useState('');
+  const [quizSearch, setQuizSearch] = useState('');
 
   const [assessments, setAssessments] = useState<AssessmentItem[] | null>(null);
   const [contests, setContests] = useState<ContestItem[] | null>(null);
@@ -339,6 +342,8 @@ export function AcademicsScreen({
     setCombineOpen(false);
     setDraftName('');
     setDraftHashes([]);
+    setAssignmentSearch('');
+    setQuizSearch('');
   }, [activeBatch]);
 
   useEffect(() => {
@@ -783,26 +788,43 @@ export function AcademicsScreen({
           totalCount,
           earned,
           total,
+          questions,
         };
       });
 
-    if (assignmentFilter === 'pending') return rows.filter((r) => !r.completed);
-    if (assignmentFilter === 'submitted') return rows.filter((r) => r.completed);
-    return rows;
-  }, [assignments, selectedItem, assignmentFilter]);
+    const filteredByTab =
+      assignmentFilter === 'pending'
+        ? rows.filter((r) => !r.completed)
+        : assignmentFilter === 'submitted'
+          ? rows.filter((r) => r.completed)
+          : rows;
+    const query = assignmentSearch.trim().toLowerCase();
+    if (!query) return filteredByTab;
+    return filteredByTab.filter(
+      (r) =>
+        r.title.toLowerCase().includes(query) ||
+        r.courseName.toLowerCase().includes(query) ||
+        r.questions.some((q) => q.question_title.toLowerCase().includes(query))
+    );
+  }, [assignments, selectedItem, assignmentFilter, assignmentSearch]);
 
   const subjectQuizzes = useMemo(() => {
     if (!assessments || !selectedItem) return [];
     const hashSet = new Set(selectedItem.hashes);
     const rows = assessments.filter((q) => hashSet.has(q.course.hash));
-    if (quizFilter === 'attempted') {
-      return rows.filter((q) => Boolean(q.course_user_assessment_mapping?.completed));
-    }
-    if (quizFilter === 'missed') {
-      return rows.filter((q) => !q.course_user_assessment_mapping?.completed);
-    }
-    return rows;
-  }, [assessments, selectedItem, quizFilter]);
+    const filteredByTab =
+      quizFilter === 'attempted'
+        ? rows.filter((q) => Boolean(q.course_user_assessment_mapping?.completed))
+        : quizFilter === 'missed'
+          ? rows.filter((q) => !q.course_user_assessment_mapping?.completed)
+          : rows;
+    const query = quizSearch.trim().toLowerCase();
+    if (!query) return filteredByTab;
+    return filteredByTab.filter((q) => {
+      const courseName = (q.course.short_display_name || q.course.title || '').toLowerCase();
+      return q.title.toLowerCase().includes(query) || courseName.includes(query);
+    });
+  }, [assessments, selectedItem, quizFilter, quizSearch]);
 
   const subjectContests = useMemo(() => {
     if (!contests || !selectedItem) return [];
@@ -1404,7 +1426,36 @@ export function AcademicsScreen({
                         </button>
                       ))}
                     </div>
-                    <span className="detail-count">{subjectAssignments.length} assignments</span>
+                    <div className="detail-toolbar-right">
+                      <div className="detail-search-wrap">
+                        <Search size={13} className="detail-search-icon" aria-hidden="true" />
+                        <input
+                          type="search"
+                          className="detail-search-input"
+                          value={assignmentSearch}
+                          placeholder="Search assignments…"
+                          aria-label="Search assignments"
+                          onChange={(e) => setAssignmentSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape' && assignmentSearch) {
+                              e.stopPropagation();
+                              setAssignmentSearch('');
+                            }
+                          }}
+                        />
+                        {assignmentSearch && (
+                          <button
+                            type="button"
+                            className="detail-search-clear"
+                            aria-label="Clear assignment search"
+                            onClick={() => setAssignmentSearch('')}
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                      <span className="detail-count">{subjectAssignments.length} assignments</span>
+                    </div>
                   </div>
 
                   <div className="detail-table">
@@ -1417,7 +1468,11 @@ export function AcademicsScreen({
                     {loadingAssignments && !assignments ? (
                       <div className="detail-empty">Loading assignments...</div>
                     ) : subjectAssignments.length === 0 ? (
-                      <div className="detail-empty">No assignments found for this subject.</div>
+                      <div className="detail-empty">
+                        {assignmentSearch.trim()
+                          ? `No assignments match "${assignmentSearch.trim()}".`
+                          : 'No assignments found for this subject.'}
+                      </div>
                     ) : (
                       subjectAssignments.map((row) => (
                         <button
@@ -1487,7 +1542,36 @@ export function AcademicsScreen({
                         </button>
                       ))}
                     </div>
-                    <span className="detail-count">{subjectQuizzes.length} quizzes</span>
+                    <div className="detail-toolbar-right">
+                      <div className="detail-search-wrap">
+                        <Search size={13} className="detail-search-icon" aria-hidden="true" />
+                        <input
+                          type="search"
+                          className="detail-search-input"
+                          value={quizSearch}
+                          placeholder="Search quizzes…"
+                          aria-label="Search quizzes"
+                          onChange={(e) => setQuizSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape' && quizSearch) {
+                              e.stopPropagation();
+                              setQuizSearch('');
+                            }
+                          }}
+                        />
+                        {quizSearch && (
+                          <button
+                            type="button"
+                            className="detail-search-clear"
+                            aria-label="Clear quiz search"
+                            onClick={() => setQuizSearch('')}
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                      <span className="detail-count">{subjectQuizzes.length} quizzes</span>
+                    </div>
                   </div>
 
                   <div className="detail-table">
@@ -1500,7 +1584,11 @@ export function AcademicsScreen({
                     {loadingQuizzes && !assessments ? (
                       <div className="detail-empty">Loading quizzes...</div>
                     ) : subjectQuizzes.length === 0 ? (
-                      <div className="detail-empty">No quizzes found for this subject.</div>
+                      <div className="detail-empty">
+                        {quizSearch.trim()
+                          ? `No quizzes match "${quizSearch.trim()}".`
+                          : 'No quizzes found for this subject.'}
+                      </div>
                     ) : (
                       subjectQuizzes.map((q) => {
                         const mapping = q.course_user_assessment_mapping;

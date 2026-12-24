@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -13,6 +13,7 @@ import {
   Loader2,
   MapPin,
   Radio,
+  Search,
   X,
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
@@ -20,6 +21,10 @@ import {
   AssignmentQuestionsOverlay,
   type SelectedAssignmentTarget,
 } from '../components/AssignmentQuestionsOverlay';
+import {
+  CodePlaygroundOverlay,
+  type CodingPlaygroundTarget,
+} from '../components/CodePlaygroundOverlay';
 import { QuizOverlay, type SelectedQuizTarget } from '../components/QuizOverlay';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LectureVideoSection } from '../components/LectureVideoSection';
@@ -33,10 +38,11 @@ import {
   fetchContests,
   fetchLectureSlots,
   fetchSheetTimetable,
-  openAssignmentQuestionPlayground,
   openExternalUrl,
   openLectureWindow,
   openLiveLectureWindow,
+  openPlaygroundPopup,
+  resolveAssignmentQuestionPlayground,
   revealFileInFinder,
   type AssessmentItem,
   type AssignmentItem,
@@ -375,15 +381,114 @@ export function HomeScreen({
     useState<SelectedAssignmentTarget | null>(null);
   const [selectedQuiz, setSelectedQuiz] = useState<SelectedQuizTarget | null>(null);
   const [openingQuestionKey, setOpeningQuestionKey] = useState<string | null>(null);
+  const [activeCodingTarget, setActiveCodingTarget] = useState<{
+    assignmentHash: string;
+    questionHash: string;
+    target: CodingPlaygroundTarget;
+  } | null>(null);
+  const codingDirtyRef = useRef(false);
   const [playgroundError, setPlaygroundError] = useState<string | null>(null);
   const [failedPlayground, setFailedPlayground] = useState<{
     courseHash: string;
     assignmentHash: string;
     questionHash: string;
     title: string;
+    assignmentTitle?: string;
+    courseName?: string;
   } | null>(null);
+
+  const openAssignmentQuestion = useCallback(
+    async (params: {
+      courseHash: string;
+      assignmentHash: string;
+      questionHash: string;
+      title: string;
+      assignmentTitle?: string;
+      courseName?: string;
+    }) => {
+      const qKey = `${params.assignmentHash}:${params.questionHash}`;
+      setPlaygroundError(null);
+      setFailedPlayground(null);
+      setOpeningQuestionKey(qKey);
+      try {
+        const resolved = await resolveAssignmentQuestionPlayground(
+          session.access_token,
+          params.courseHash,
+          params.assignmentHash,
+          params.questionHash
+        );
+        if (resolved.question_type === 3 && resolved.playground_type === 'code') {
+          codingDirtyRef.current = false;
+          setActiveCodingTarget({
+            assignmentHash: params.assignmentHash,
+            questionHash: params.questionHash,
+            target: {
+              playgroundHash: resolved.playground_hash,
+              fallbackUrl: resolved.url,
+              title: params.title,
+              assignmentTitle: params.assignmentTitle,
+              courseName: params.courseName,
+            },
+          });
+        } else {
+          await openPlaygroundPopup(
+            resolved.playground_hash,
+            resolved.url,
+            params.title
+          );
+        }
+      } catch (err) {
+        if (isUnauthorizedError(err)) {
+          onSessionExpired();
+          return;
+        }
+        setPlaygroundError(formatDisplayError(err));
+        setFailedPlayground(params);
+      } finally {
+        setOpeningQuestionKey((curr) => (curr === qKey ? null : curr));
+      }
+    },
+    [session.access_token, onSessionExpired]
+  );
+
+  const handleCloseCodingOverlay = useCallback(() => {
+    setActiveCodingTarget(null);
+    if (codingDirtyRef.current) {
+      codingDirtyRef.current = false;
+      setDetailRetryKey((k) => k + 1);
+      setPerfRetryKey((k) => k + 1);
+    }
+  }, []);
+
+  const handleCodingSubmissionUpdate = useCallback(
+    (passedAll: boolean) => {
+      codingDirtyRef.current = true;
+      const active = activeCodingTarget;
+      if (passedAll && active) {
+        setAssignments((prev) =>
+          prev
+            ? prev.map((a) =>
+                a.hash === active.assignmentHash
+                  ? {
+                      ...a,
+                      assignment_questions: a.assignment_questions.map((q) =>
+                        q.hash === active.questionHash
+                          ? { ...q, attempt_status: 3 }
+                          : q
+                      ),
+                    }
+                  : a
+              )
+            : prev
+        );
+      }
+    },
+    [activeCodingTarget]
+  );
   const [contestFilter, setContestFilter] = useState<AttemptFilter>('all');
   const [quizFilter, setQuizFilter] = useState<AttemptFilter>('all');
+  const [assignmentSearch, setAssignmentSearch] = useState('');
+  const [quizSearch, setQuizSearch] = useState('');
 
   const [timetableSource, setTimetableSource] = useState<TimetableSource>('newton');
   const [weekOffset, setWeekOffset] = useState(0);
@@ -826,21 +931,53 @@ export function HomeScreen({
         return a.title.localeCompare(b.title);
       });
 
-    if (assignmentFilter === 'pending') return rows.filter((r) => !r.completed);
-    if (assignmentFilter === 'submitted') return rows.filter((r) => r.completed);
-    return rows;
-  }, [assignments, assignmentFilter]);
+    if (assignmentFilter === 'pending') {
+      const pending = rows.filter((r) => !r.completed);
+      const q = assignmentSearch.trim().toLowerCase();
+      if (!q) return pending;
+      return pending.filter(
+        (r) =>
+          r.title.toLowerCase().includes(q) ||
+          r.subject.toLowerCase().includes(q) ||
+          r.questions.some((item) => item.question_title.toLowerCase().includes(q))
+      );
+    }
+    if (assignmentFilter === 'submitted') {
+      const submitted = rows.filter((r) => r.completed);
+      const q = assignmentSearch.trim().toLowerCase();
+      if (!q) return submitted;
+      return submitted.filter(
+        (r) =>
+          r.title.toLowerCase().includes(q) ||
+          r.subject.toLowerCase().includes(q) ||
+          r.questions.some((item) => item.question_title.toLowerCase().includes(q))
+      );
+    }
+    const q = assignmentSearch.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter(
+      (r) =>
+        r.title.toLowerCase().includes(q) ||
+        r.subject.toLowerCase().includes(q) ||
+        r.questions.some((item) => item.question_title.toLowerCase().includes(q))
+    );
+  }, [assignments, assignmentFilter, assignmentSearch]);
 
   const filteredQuizzes = useMemo(() => {
     if (!assessments) return [];
-    if (quizFilter === 'attempted') {
-      return assessments.filter((q) => Boolean(q.course_user_assessment_mapping?.completed));
-    }
-    if (quizFilter === 'missed') {
-      return assessments.filter((q) => !q.course_user_assessment_mapping?.completed);
-    }
-    return assessments;
-  }, [assessments, quizFilter]);
+    const base =
+      quizFilter === 'attempted'
+        ? assessments.filter((q) => Boolean(q.course_user_assessment_mapping?.completed))
+        : quizFilter === 'missed'
+          ? assessments.filter((q) => !q.course_user_assessment_mapping?.completed)
+          : assessments;
+    const query = quizSearch.trim().toLowerCase();
+    if (!query) return base;
+    return base.filter((q) => {
+      const courseName = (q.course.short_display_name || q.course.title || '').toLowerCase();
+      return q.title.toLowerCase().includes(query) || courseName.includes(query);
+    });
+  }, [assessments, quizFilter, quizSearch]);
 
   const filteredContests = useMemo(() => {
     if (!contests) return [];
@@ -1742,7 +1879,36 @@ export function HomeScreen({
                     </button>
                   ))}
                 </div>
-                <span className="detail-count">{filteredAssignments.length} assignments</span>
+                <div className="detail-toolbar-right">
+                  <div className="detail-search-wrap">
+                    <Search size={13} className="detail-search-icon" aria-hidden="true" />
+                    <input
+                      type="search"
+                      className="detail-search-input"
+                      value={assignmentSearch}
+                      placeholder="Search assignments or questions…"
+                      aria-label="Search assignments"
+                      onChange={(e) => setAssignmentSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && assignmentSearch) {
+                          e.stopPropagation();
+                          setAssignmentSearch('');
+                        }
+                      }}
+                    />
+                    {assignmentSearch && (
+                      <button
+                        type="button"
+                        className="detail-search-clear"
+                        aria-label="Clear assignment search"
+                        onClick={() => setAssignmentSearch('')}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                  <span className="detail-count">{filteredAssignments.length} assignments</span>
+                </div>
               </div>
 
               {detailError && (
@@ -1759,33 +1925,7 @@ export function HomeScreen({
                   retrying={Boolean(openingQuestionKey)}
                   onRetry={
                     failedPlayground
-                      ? async () => {
-                          const target = failedPlayground;
-                          const qKey = `${target.assignmentHash}:${target.questionHash}`;
-                          setPlaygroundError(null);
-                          setFailedPlayground(null);
-                          setOpeningQuestionKey(qKey);
-                          try {
-                            await openAssignmentQuestionPlayground(
-                              session.access_token,
-                              target.courseHash,
-                              target.assignmentHash,
-                              target.questionHash,
-                              target.title
-                            );
-                          } catch (err) {
-                            if (isUnauthorizedError(err)) {
-                              onSessionExpired();
-                              return;
-                            }
-                            setPlaygroundError(formatDisplayError(err));
-                            setFailedPlayground(target);
-                          } finally {
-                            setOpeningQuestionKey((curr) =>
-                              curr === qKey ? null : curr
-                            );
-                          }
-                        }
+                      ? () => openAssignmentQuestion(failedPlayground)
                       : undefined
                   }
                 />
@@ -1798,7 +1938,11 @@ export function HomeScreen({
                   </div>
                 ) : filteredAssignments.length === 0 ? (
                   <div className="detail-table">
-                    <div className="detail-empty">No assignments found.</div>
+                    <div className="detail-empty">
+                      {assignmentSearch.trim()
+                        ? `No assignments match "${assignmentSearch.trim()}".`
+                        : 'No assignments found.'}
+                    </div>
                   </div>
                 ) : (
                   filteredAssignments.map((row) => {
@@ -1868,36 +2012,16 @@ export function HomeScreen({
                                     type="button"
                                     className="assign-q-btn"
                                     disabled={isOpening}
-                                    onClick={async () => {
-                                      setPlaygroundError(null);
-                                      setFailedPlayground(null);
-                                      setOpeningQuestionKey(qKey);
-                                      try {
-                                        await openAssignmentQuestionPlayground(
-                                          session.access_token,
-                                          row.courseHash,
-                                          row.hash,
-                                          q.hash,
-                                          q.question_title
-                                        );
-                                      } catch (err) {
-                                        if (isUnauthorizedError(err)) {
-                                          onSessionExpired();
-                                          return;
-                                        }
-                                        setPlaygroundError(formatDisplayError(err));
-                                        setFailedPlayground({
-                                          courseHash: row.courseHash,
-                                          assignmentHash: row.hash,
-                                          questionHash: q.hash,
-                                          title: q.question_title,
-                                        });
-                                      } finally {
-                                        setOpeningQuestionKey((curr) =>
-                                          curr === qKey ? null : curr
-                                        );
-                                      }
-                                    }}
+                                    onClick={() =>
+                                      openAssignmentQuestion({
+                                        courseHash: row.courseHash,
+                                        assignmentHash: row.hash,
+                                        questionHash: q.hash,
+                                        title: q.question_title,
+                                        assignmentTitle: row.title,
+                                        courseName: row.subject,
+                                      })
+                                    }
                                   >
                                     <span
                                       className={`assign-q-status${isSolved ? ' is-solved' : ''}`}
@@ -1918,8 +2042,8 @@ export function HomeScreen({
                                           {diff.label}
                                         </span>
                                       )}
-                                      <ExternalLink
-                                        size={12}
+                                      <ChevronRight
+                                        size={13}
                                         className="assign-q-open-icon"
                                         aria-hidden="true"
                                       />
@@ -2127,7 +2251,36 @@ export function HomeScreen({
                     </button>
                   ))}
                 </div>
-                <span className="detail-count">{filteredQuizzes.length} quizzes</span>
+                <div className="detail-toolbar-right">
+                  <div className="detail-search-wrap">
+                    <Search size={13} className="detail-search-icon" aria-hidden="true" />
+                    <input
+                      type="search"
+                      className="detail-search-input"
+                      value={quizSearch}
+                      placeholder="Search quizzes…"
+                      aria-label="Search quizzes"
+                      onChange={(e) => setQuizSearch(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && quizSearch) {
+                          e.stopPropagation();
+                          setQuizSearch('');
+                        }
+                      }}
+                    />
+                    {quizSearch && (
+                      <button
+                        type="button"
+                        className="detail-search-clear"
+                        aria-label="Clear quiz search"
+                        onClick={() => setQuizSearch('')}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                  <span className="detail-count">{filteredQuizzes.length} quizzes</span>
+                </div>
               </div>
 
               {detailError && (
@@ -2148,7 +2301,11 @@ export function HomeScreen({
                 {detailLoading && !assessments ? (
                   <div className="detail-empty">Loading quizzes...</div>
                 ) : filteredQuizzes.length === 0 ? (
-                  <div className="detail-empty">No quizzes found.</div>
+                  <div className="detail-empty">
+                    {quizSearch.trim()
+                      ? `No quizzes match "${quizSearch.trim()}".`
+                      : 'No quizzes found.'}
+                  </div>
                 ) : (
                   filteredQuizzes.map((q) => {
                     const mapping = q.course_user_assessment_mapping;
@@ -2208,6 +2365,19 @@ export function HomeScreen({
                   target={selectedAssignment}
                   onClose={() => setSelectedAssignment(null)}
                   onSessionExpired={onSessionExpired}
+                />
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {activeCodingTarget && (
+                <CodePlaygroundOverlay
+                  key={activeCodingTarget.target.playgroundHash}
+                  session={session}
+                  target={activeCodingTarget.target}
+                  onClose={handleCloseCodingOverlay}
+                  onSessionExpired={onSessionExpired}
+                  onSubmissionUpdate={handleCodingSubmissionUpdate}
                 />
               )}
             </AnimatePresence>

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -845,30 +846,36 @@ export function OmenScreen({
         </motion.div>
       </div>
 
-      <AnimatePresence>
-        {predictOpen && activeBatch && (
-          <PredictScreen
-            activeBatch={activeBatch}
-            threshold={threshold}
-            overall={overall}
-            displaySubjects={displaySubjects}
-            statsMap={statsMap}
-            onClose={() => setPredictOpen(false)}
-          />
-        )}
-      </AnimatePresence>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <AnimatePresence>
+              {predictOpen && activeBatch && (
+                <PredictScreen
+                  activeBatch={activeBatch}
+                  threshold={threshold}
+                  overall={overall}
+                  displaySubjects={displaySubjects}
+                  statsMap={statsMap}
+                  onClose={() => setPredictOpen(false)}
+                />
+              )}
+            </AnimatePresence>
 
-      <AnimatePresence>
-        {historyOpen && activeBatch && (
-          <HistoryScreen
-            session={session}
-            activeBatch={activeBatch}
-            displaySubjects={displaySubjects}
-            onClose={() => setHistoryOpen(false)}
-            onSessionExpired={onSessionExpired}
-          />
+            <AnimatePresence>
+              {historyOpen && activeBatch && (
+                <HistoryScreen
+                  session={session}
+                  activeBatch={activeBatch}
+                  displaySubjects={displaySubjects}
+                  onClose={() => setHistoryOpen(false)}
+                  onSessionExpired={onSessionExpired}
+                />
+              )}
+            </AnimatePresence>
+          </>,
+          document.body
         )}
-      </AnimatePresence>
     </main>
   );
 }

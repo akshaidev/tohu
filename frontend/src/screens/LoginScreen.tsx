@@ -1753,12 +1753,12 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
                         <div className="input-shell">
                           <input
                             id="phone-input" type="tel" inputMode="numeric" autoComplete="tel-national"
+                            maxLength={10} pattern="[0-9]{10}"
                             className="text-input" placeholder="10-digit number" value={phone}
                             onChange={(e) => {
-                              const prevLen = phone.replace(/\D/g, '').length;
-                              const nextVal = e.target.value;
-                              const nextDigits = nextVal.replace(/\D/g, '');
-                              setPhone(nextVal);
+                              const prevLen = phone.length;
+                              const nextDigits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                              setPhone(nextDigits);
                               if (nextDigits.length !== prevLen) {
                                 playSound(soundEnabled, nextDigits.length > prevLen ? 'digit' : 'backspace', Math.max(0, nextDigits.length - 1));
                                 setPulseKey((k) => k + 1);
@@ -1812,7 +1812,20 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
                     <div className="field-group">
                       <label className="field-label" htmlFor="email-input">Email address</label>
                       <div className="input-shell">
-                        <input id="email-input" type="email" autoComplete="email" className="text-input" placeholder="you@example.com" value={email} onChange={(e) => { setEmail(e.target.value); if (e.target.value.length > email.length) setPulseKey((k) => k + 1); }} disabled={busy} required />
+                        <input
+                          id="email-input" type="email" autoComplete="email" className="text-input"
+                          placeholder="you@example.com" value={email}
+                          onChange={(e) => {
+                            const prevLen = email.length;
+                            const nextVal = e.target.value;
+                            setEmail(nextVal);
+                            if (nextVal.length !== prevLen) {
+                              playSound(soundEnabled, nextVal.length > prevLen ? 'digit' : 'backspace', Math.max(0, nextVal.length - 1));
+                              if (nextVal.length > prevLen) setPulseKey((k) => k + 1);
+                            }
+                          }}
+                          disabled={busy} required
+                        />
                         <div className="input-progress-track" aria-hidden="true">
                           <motion.div className="input-progress-fill" initial={false} animate={{ scaleX: emailLooksValid ? 1 : Math.min(0.65, email.length / 26) }} transition={TAUT_SPRING} />
                         </div>
@@ -1831,7 +1844,15 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
                               id="password-input" type={showPassword ? 'text' : 'password'} autoComplete="current-password"
                               className="text-input has-trailing" placeholder="Enter password" value={password}
                               onFocus={() => setPasswordFocused(true)} onBlur={() => setPasswordFocused(false)}
-                              onChange={(e) => { setPassword(e.target.value); if (e.target.value.length > password.length) setPulseKey((k) => k + 1); }}
+                              onChange={(e) => {
+                                const prevLen = password.length;
+                                const nextVal = e.target.value;
+                                setPassword(nextVal);
+                                if (nextVal.length !== prevLen) {
+                                  playSound(soundEnabled, nextVal.length > prevLen ? 'digit' : 'backspace', Math.max(0, nextVal.length - 1));
+                                  if (nextVal.length > prevLen) setPulseKey((k) => k + 1);
+                                }
+                              }}
                               disabled={busy} required
                             />
                             <button type="button" className="input-trailing-btn" onClick={() => { setShowPassword((p) => !p); playSound(soundEnabled, 'peek'); }} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}>

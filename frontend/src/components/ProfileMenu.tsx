@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { LogOut, Moon, Sun, User } from 'lucide-react';
+import { LogOut, Moon, ShieldCheck, Sun, User } from 'lucide-react';
 import { TACTILE_SPRING } from '../configuration/motion';
+import { useAdmin } from './AdminProvider';
 import type { TransitionOrigin } from './ThemeTransition';
 import type { ThemeMode } from '../configuration/theme';
 import type { AuthSession } from '../services/session';
@@ -21,6 +22,7 @@ export function ProfileMenu({
 }: ProfileMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const { isAdmin, disableAdmin } = useAdmin();
 
   useEffect(() => {
     if (!open) return;
@@ -136,6 +138,27 @@ export function ProfileMenu({
                 </button>
               </div>
             </div>
+
+            {isAdmin && (
+              <>
+                <div className="portal-profile-divider" />
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked="true"
+                  className="portal-profile-admin-row"
+                  onClick={() => disableAdmin()}
+                >
+                  <span className="portal-profile-admin-label">
+                    <ShieldCheck size={14} />
+                    <span>Admin</span>
+                  </span>
+                  <span className="portal-admin-switch is-on" aria-hidden="true">
+                    <span className="portal-admin-thumb" />
+                  </span>
+                </button>
+              </>
+            )}
 
             <div className="portal-profile-divider" />
 

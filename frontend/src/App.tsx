@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
+import { AdminProvider } from './components/AdminProvider';
 import { WindowBar, type NavTab } from './components/WindowBar';
 import { PortalAtmosphere } from './components/PortalAtmosphere';
 import { ThemeTransition, type TransitionOrigin } from './components/ThemeTransition';
@@ -174,6 +175,7 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <AdminProvider active={Boolean(session && !sessionExpired)} signedIn={Boolean(session)}>
       <div className={session && !sessionExpired ? 'app-root portal-mode' : 'app-root'}>
         {session && !sessionExpired && <PortalAtmosphere theme={theme} />}
         <WindowBar
@@ -233,6 +235,7 @@ export function App() {
           />
         )}
       </div>
+      </AdminProvider>
     </MotionConfig>
   );
 }

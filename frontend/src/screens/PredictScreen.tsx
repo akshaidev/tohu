@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import {
   computeMetrics,
@@ -155,6 +156,29 @@ export function PredictScreen({
   const [step, setStep] = useState<PredictStep>('loading');
   const [stepHistory, setStepHistory] = useState<PredictStep[]>([]);
   const previousStep = stepHistory.length > 0 ? stepHistory[stepHistory.length - 1] : null;
+  const isTauri =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    const syncFullscreen = () => {
+      getCurrentWindow()
+        .isFullscreen()
+        .then((full) => {
+          if (!cancelled) setIsFullscreen(full);
+        })
+        .catch(() => {});
+    };
+    syncFullscreen();
+    window.addEventListener('resize', syncFullscreen);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', syncFullscreen);
+    };
+  }, [isTauri]);
   const [manifest, setManifest] = useState<Record<string, unknown> | null>(readCachedManifest);
   const [sheetPayload, setSheetPayload] = useState<SheetTimetablePayload | null>(null);
   const [sheetBatch, setSheetBatch] = useState<string | null>(() =>
@@ -769,7 +793,10 @@ export function PredictScreen({
       exit={{ opacity: 0, y: 12 }}
       transition={FLUID_SPRING}
     >
-      <header className="predict-topbar">
+      <header
+        className={`predict-topbar${isTauri ? ' is-tauri' : ''}${isFullscreen ? ' is-fullscreen' : ''}`}
+        data-tauri-drag-region
+      >
         <div className="predict-topbar-left">
           <button
             type="button"
@@ -785,15 +812,16 @@ export function PredictScreen({
                     ? 'Schedule'
                     : previousStep === 'verify-sheet'
                       ? 'Mappings'
-                      : 'Omen'
-                : 'Omen'}
+                      : 'Back to Omen'
+                : 'Back to Omen'}
             </span>
           </button>
+          <span className="predict-topbar-divider" aria-hidden="true" />
           <span className="predict-topbar-title">Predict</span>
-          <span className="predict-cutoff-pill">{threshold}% target</span>
         </div>
 
         <div className="predict-topbar-right">
+          <span className="predict-cutoff-label">{threshold}% target</span>
           <AnimatePresence initial={false}>
             {step === 'predict' && (activeDateKeys.length > 0 || rangeStart) && (
               <motion.button
@@ -815,14 +843,6 @@ export function PredictScreen({
               </motion.button>
             )}
           </AnimatePresence>
-          <button
-            type="button"
-            className="predict-close-btn pressable"
-            aria-label="Close predictor"
-            onClick={onClose}
-          >
-            <X size={15} />
-          </button>
         </div>
       </header>
 

@@ -6,3 +6,4 @@ pub const RECAPTCHA_SITE_KEY: &str = "6Lf_NBgaAAAAAJyDanAyvywRHcAuAbedr5slkECB";
 pub const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 pub const VOIDD_DISPATCHER_URL: &str = "https://voidd-dispatcher.onrender.com";
 pub const MANIFEST_URL: &str = "https://gsozllpqfdhvfnbkwwnm.supabase.co/storage/v1/object/public/voidd-public/manifest.json";
+pub const JUDGE0_BASE_URL: &str = "https://judge0-public.newtonschool.co";

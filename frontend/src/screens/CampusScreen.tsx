@@ -7,7 +7,6 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Crosshair,
-  ExternalLink,
   LifeBuoy,
   Plus,
   Trash2,
@@ -16,11 +15,11 @@ import {
 } from 'lucide-react';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import { ErrorBanner } from '../components/ErrorBanner';
+import { SupportRequestsSection } from '../components/SupportRequestsSection';
 import { formatDisplayError, isUnauthorizedError } from '../services/errors';
 import {
   fetchManifest,
   fetchNewtonLeaderboard,
-  openSupportRequestsWindow,
   type LeaderboardEntry,
 } from '../services/bridge';
 import {
@@ -703,45 +702,12 @@ export function CampusScreen({
             )}
 
             {section === 'support' && (
-              <motion.div
+              <SupportRequestsSection
                 key="campus-support"
-                className="home-view-stack"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={FLUID_SPRING}
-              >
-                <header className="academics-header">
-                  <span className="home-kicker">CAMPUS / HELP</span>
-                  <h1 className="home-greeting">Support &amp; Requests</h1>
-                  <p className="home-meta">
-                    Raise concerns and track your Newton School support requests.
-                  </p>
-                </header>
-
-                <div className="home-card detail-banner">
-                  <div className="detail-banner-copy">
-                    <span className="home-card-tag">NEWTON PORTAL</span>
-                    <span className="detail-row-title">My Requests</span>
-                    <span className="home-strip-desc">
-                      Opens your authenticated Newton School requests page in a dedicated window.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn-primary pressable"
-                    style={{ width: 'auto', padding: '0 20px' }}
-                    disabled={!activeBatch}
-                    onClick={() => {
-                      if (!activeBatch) return;
-                      openSupportRequestsWindow(activeBatch.hash).catch(() => {});
-                    }}
-                  >
-                    <span>Open My Requests</span>
-                    <ExternalLink size={15} />
-                  </button>
-                </div>
-              </motion.div>
+                session={session}
+                activeBatch={activeBatch}
+                onSessionExpired={onSessionExpired}
+              />
             )}
 
             {section === 'leaderboard' && (

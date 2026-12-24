@@ -9,7 +9,9 @@ import './styling/campus.css';
 import './styling/omen.css';
 import './styling/predict.css';
 import './styling/assignmentQuestions.css';
+import './styling/codePlayground.css';
 import './styling/quizOverlay.css';
+import './styling/supportRequests.css';
 import './styling/portalAtmosphere.css';
 import { App } from './App';
 

@@ -7,8 +7,8 @@ import {
   ChevronRight,
   RefreshCw,
   RotateCcw,
-  X,
 } from 'lucide-react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { readAttendanceThreshold } from '../services/attendanceMath';
@@ -91,6 +91,29 @@ export function HistoryScreen({
   const [lectures, setLectures] = useState<LectureItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isTauri =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isTauri) return;
+    let cancelled = false;
+    const syncFullscreen = () => {
+      getCurrentWindow()
+        .isFullscreen()
+        .then((full) => {
+          if (!cancelled) setIsFullscreen(full);
+        })
+        .catch(() => {});
+    };
+    syncFullscreen();
+    window.addEventListener('resize', syncFullscreen);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', syncFullscreen);
+    };
+  }, [isTauri]);
 
   const threshold = useMemo(() => readAttendanceThreshold(), []);
   const todayKey = useMemo(() => formatDateKey(new Date()), []);
@@ -319,7 +342,10 @@ export function HistoryScreen({
       exit={{ opacity: 0, y: 12 }}
       transition={FLUID_SPRING}
     >
-      <header className="predict-topbar">
+      <header
+        className={`predict-topbar${isTauri ? ' is-tauri' : ''}${isFullscreen ? ' is-fullscreen' : ''}`}
+        data-tauri-drag-region
+      >
         <div className="predict-topbar-left">
           <button
             type="button"
@@ -327,13 +353,14 @@ export function HistoryScreen({
             onClick={onClose}
           >
             <ArrowLeft size={14} />
-            <span>Omen</span>
+            <span>Back to Omen</span>
           </button>
+          <span className="predict-topbar-divider" aria-hidden="true" />
           <span className="predict-topbar-title">History</span>
-          <span className="predict-cutoff-pill">{threshold}% target</span>
         </div>
 
         <div className="predict-topbar-right">
+          <span className="predict-cutoff-label">{threshold}% target</span>
           <AnimatePresence initial={false}>
             {selectedDate && (
               <motion.button
@@ -360,14 +387,6 @@ export function HistoryScreen({
             onClick={loadLectures}
           >
             <RefreshCw size={14} className={loading ? 'spin' : ''} />
-          </button>
-          <button
-            type="button"
-            className="predict-close-btn pressable"
-            aria-label="Close history"
-            onClick={onClose}
-          >
-            <X size={15} />
           </button>
         </div>
       </header>

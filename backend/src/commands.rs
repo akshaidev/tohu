@@ -8,9 +8,13 @@ use url::Url;
 
 use crate::models::{
     AssessmentDetailResponse, AssessmentItem, AssignmentDetailResponse, AssignmentItem,
-    AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch, LeaderboardPage, LectureItem,
-    LectureSlotItem, LectureVideoRecording, ResolvedPlayground, SheetTimetablePayload,
-    SubjectAttendanceStat,
+    AuthSession, BatchPerformanceMetrics, CodeRunRequest, CodeRunResult, CodingLatestSubmission,
+    CodingPlaygroundDetail, CodingSavePayload, CodingSaveResult, CodingSubmissionDetail,
+    CodingSubmissionSummary, ContestItem, CreateSupportRequestPayload, DegreeBatch,
+    LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording, ResolvedPlayground,
+    SheetTimetablePayload, SubjectAttendanceStat, SupportCategory, SupportRequestComment,
+    SupportRequestContestRef, SupportRequestCourseRef, SupportRequestDetail,
+    SupportRequestSummary, UploadedSupportFile,
 };
 use crate::newton_client::{parse_newton_cookies, NewtonClient};
 use crate::recaptcha_bridge::{close_hidden_window, ensure_hidden_window, execute_recaptcha};
@@ -234,6 +238,156 @@ pub async fn fetch_assignment_details(
 ) -> Result<AssignmentDetailResponse, String> {
     client
         .fetch_assignment_details(&access_token, &course_hash, &assignment_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn resolve_assignment_question_playground(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+    assignment_hash: String,
+    question_hash: String,
+) -> Result<ResolvedPlayground, String> {
+    client
+        .resolve_question_playground(&access_token, &course_hash, &assignment_hash, &question_hash)
+        .await
+}
+
+#[tauri::command]
+pub fn open_playground_popup(
+    app: AppHandle,
+    client: State<'_, NewtonClient>,
+    playground_hash: String,
+    url: String,
+    title: String,
+) -> Result<(), String> {
+    if !url.starts_with("https://my.newtonschool.co/playground/") {
+        return Err("Only Newton School playground links can be opened.".to_string());
+    }
+    if playground_hash.is_empty()
+        || !playground_hash
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("Invalid playground identifier".to_string());
+    }
+    open_newton_portal_window(
+        &app,
+        &client,
+        format!("tohu-playground-{}", playground_hash),
+        &url,
+        &title,
+    )
+}
+
+#[tauri::command]
+pub async fn fetch_coding_playground(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    playground_hash: String,
+) -> Result<CodingPlaygroundDetail, String> {
+    client
+        .fetch_coding_playground(&access_token, &playground_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn save_coding_playground(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    payload: CodingSavePayload,
+) -> Result<CodingSaveResult, String> {
+    client.save_coding_playground(&access_token, payload).await
+}
+
+#[tauri::command]
+pub async fn run_code_judge0(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    request: CodeRunRequest,
+) -> Result<CodeRunResult, String> {
+    client.run_code_judge0(&access_token, request).await
+}
+
+#[tauri::command]
+pub async fn run_expected_output(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    playground_hash: String,
+    stdin: String,
+) -> Result<CodeRunResult, String> {
+    client
+        .run_expected_output(&access_token, &playground_hash, stdin)
+        .await
+}
+
+#[tauri::command]
+pub async fn submit_coding_playground(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    payload: CodingSavePayload,
+) -> Result<CodingSaveResult, String> {
+    client
+        .submit_coding_playground(&access_token, payload)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_latest_coding_submission(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    playground_hash: String,
+    username: String,
+) -> Result<CodingLatestSubmission, String> {
+    client
+        .fetch_latest_coding_submission(&access_token, &playground_hash, &username)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_all_coding_submissions(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    playground_hash: String,
+) -> Result<Vec<CodingSubmissionSummary>, String> {
+    client
+        .fetch_all_coding_submissions(&access_token, &playground_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_coding_submission_detail(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    playground_hash: String,
+    submission_hash: String,
+) -> Result<CodingSubmissionDetail, String> {
+    client
+        .fetch_coding_submission_detail(&access_token, &playground_hash, &submission_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_coding_solution(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    playground_hash: String,
+) -> Result<serde_json::Value, String> {
+    client
+        .fetch_coding_solution(&access_token, &playground_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn unlock_coding_hint(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    playground_hash: String,
+    hint_hash: String,
+) -> Result<serde_json::Value, String> {
+    client
+        .unlock_coding_hint(&access_token, &playground_hash, &hint_hash)
         .await
 }
 
@@ -627,5 +781,136 @@ pub async fn fetch_subject_stats(
 ) -> Result<Vec<SubjectAttendanceStat>, String> {
     client
         .fetch_subject_stats(&access_token, &subject_hashes)
+        .await
+}
+
+fn decode_percent_header(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                out.push(((hi << 4) | lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[tauri::command]
+pub async fn fetch_user_requests(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+) -> Result<Vec<SupportRequestSummary>, String> {
+    client
+        .fetch_user_requests(&access_token, &course_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_user_request_detail(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    request_hash: String,
+) -> Result<SupportRequestDetail, String> {
+    client
+        .fetch_user_request_detail(&access_token, &request_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_learning_courses(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+) -> Result<Vec<SupportRequestCourseRef>, String> {
+    client
+        .fetch_learning_courses(&access_token, &course_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_user_request_contests(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    course_hash: String,
+) -> Result<Vec<SupportRequestContestRef>, String> {
+    client
+        .fetch_user_request_contests(&access_token, &course_hash)
+        .await
+}
+
+#[tauri::command]
+pub async fn fetch_support_categories(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+) -> Result<Vec<SupportCategory>, String> {
+    client.fetch_support_categories(&access_token).await
+}
+
+#[tauri::command]
+pub async fn upload_support_file(
+    client: State<'_, NewtonClient>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<UploadedSupportFile, String> {
+    let headers = request.headers();
+    let header_token = headers
+        .get("x-access-token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let access_token = header_token
+        .or_else(|| client.get_tokens().map(|(a, _)| a))
+        .ok_or_else(|| "UNAUTHORIZED".to_string())?;
+
+    let raw_name = headers
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("document.pdf");
+    let file_name = decode_percent_header(raw_name);
+    let content_type = headers
+        .get("x-content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/pdf")
+        .to_string();
+
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected raw file bytes for upload.".to_string());
+    };
+
+    client
+        .upload_user_file(&access_token, &file_name, &content_type, bytes.clone())
+        .await
+}
+
+#[tauri::command]
+pub async fn create_user_request(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    payload: CreateSupportRequestPayload,
+) -> Result<String, String> {
+    client.create_user_request(&access_token, payload).await
+}
+
+#[tauri::command]
+pub async fn post_user_request_comment(
+    client: State<'_, NewtonClient>,
+    access_token: String,
+    request_hash: String,
+    comment: String,
+    upload_hashes: Vec<String>,
+) -> Result<SupportRequestComment, String> {
+    client
+        .post_user_request_comment(&access_token, &request_hash, &comment, upload_hashes)
         .await
 }

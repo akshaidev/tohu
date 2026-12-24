@@ -16,9 +16,14 @@ import { FLUID_SPRING, TACTILE_SPRING } from '../configuration/motion';
 import { ErrorBanner } from './ErrorBanner';
 import { SafeRichText, extractPlainPreview } from './SafeRichText';
 import {
+  CodePlaygroundOverlay,
+  type CodingPlaygroundTarget,
+} from './CodePlaygroundOverlay';
+import {
   fetchAssignmentDetails,
-  openAssignmentQuestionPlayground,
   openAssignmentWindow,
+  openPlaygroundPopup,
+  resolveAssignmentQuestionPlayground,
   type AssignmentDetailQuestion,
   type AssignmentDetailResponse,
 } from '../services/bridge';
@@ -106,8 +111,13 @@ export function AssignmentQuestionsOverlay({
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [openingHash, setOpeningHash] = useState<string | null>(null);
+  const [activeCodingTarget, setActiveCodingTarget] = useState<{
+    questionHash: string;
+    target: CodingPlaygroundTarget;
+  } | null>(null);
   const [expandedHashes, setExpandedHashes] = useState<Record<string, boolean>>({});
   const openedAnyRef = useRef(false);
+  const codingDirtyRef = useRef(false);
   const loadingRef = useRef(false);
 
   const loadDetails = useCallback(
@@ -154,13 +164,13 @@ export function AssignmentQuestionsOverlay({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !activeCodingTarget) {
         onClose();
       }
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, activeCodingTarget]);
 
   useEffect(() => {
     function handleWindowFocus() {
@@ -178,12 +188,11 @@ export function AssignmentQuestionsOverlay({
       setActionError(null);
       setOpeningHash(question.hash);
       try {
-        await openAssignmentQuestionPlayground(
+        const resolved = await resolveAssignmentQuestionPlayground(
           session.access_token,
           target.courseHash,
           target.assignmentHash,
-          question.hash,
-          question.question_title
+          question.hash
         );
         openedAnyRef.current = true;
         setDetails((prev) => {
@@ -195,6 +204,26 @@ export function AssignmentQuestionsOverlay({
             ),
           };
         });
+
+        if (resolved.question_type === 3 && resolved.playground_type === 'code') {
+          codingDirtyRef.current = false;
+          setActiveCodingTarget({
+            questionHash: question.hash,
+            target: {
+              playgroundHash: resolved.playground_hash,
+              fallbackUrl: resolved.url,
+              title: question.question_title,
+              assignmentTitle: details?.title || target.title,
+              courseName: details?.course_name || target.courseName,
+            },
+          });
+        } else {
+          await openPlaygroundPopup(
+            resolved.playground_hash,
+            resolved.url,
+            question.question_title
+          );
+        }
       } catch (err) {
         if (isUnauthorizedError(err)) {
           onSessionExpired();
@@ -210,8 +239,44 @@ export function AssignmentQuestionsOverlay({
       session.access_token,
       target.courseHash,
       target.assignmentHash,
+      target.title,
+      target.courseName,
+      details?.title,
+      details?.course_name,
       onSessionExpired,
     ]
+  );
+
+  const handleCloseCodingOverlay = useCallback(() => {
+    setActiveCodingTarget(null);
+    if (codingDirtyRef.current) {
+      codingDirtyRef.current = false;
+      loadDetails(true);
+    }
+  }, [loadDetails]);
+
+  const handleCodingSubmissionUpdate = useCallback(
+    (passedAll: boolean) => {
+      codingDirtyRef.current = true;
+      const qHash = activeCodingTarget?.questionHash;
+      if (passedAll && qHash) {
+        setDetails((prev) => {
+          if (!prev) return prev;
+          const nextQuestions = prev.questions.map((q) =>
+            q.hash === qHash
+              ? { ...q, started: true, completed: true, all_test_case_passed: true }
+              : q
+          );
+          const completedCount = nextQuestions.filter((q) => q.completed).length;
+          return {
+            ...prev,
+            questions: nextQuestions,
+            completed_questions: completedCount,
+          };
+        });
+      }
+    },
+    [activeCodingTarget?.questionHash]
   );
 
   const toggleExpanded = useCallback((hash: string) => {
@@ -602,6 +667,19 @@ export function AssignmentQuestionsOverlay({
           )}
         </div>
       </div>
+
+      <AnimatePresence>
+        {activeCodingTarget && (
+          <CodePlaygroundOverlay
+            key={activeCodingTarget.target.playgroundHash}
+            session={session}
+            target={activeCodingTarget.target}
+            onClose={handleCloseCodingOverlay}
+            onSessionExpired={onSessionExpired}
+            onSubmissionUpdate={handleCodingSubmissionUpdate}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

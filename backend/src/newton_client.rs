@@ -13,17 +13,24 @@ use serde_json::json;
 use url::Url;
 
 use crate::config::{
-    MANIFEST_URL, NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET, NEWTON_LOGIN_URL,
-    USER_AGENT, VOIDD_DISPATCHER_URL,
+    JUDGE0_BASE_URL, MANIFEST_URL, NEWTON_BASE_URL, NEWTON_CLIENT_ID, NEWTON_CLIENT_SECRET,
+    NEWTON_LOGIN_URL, USER_AGENT, VOIDD_DISPATCHER_URL,
 };
 use crate::models::{
     AcademicMetric, AssessmentDetailQuestion, AssessmentDetailResponse, AssessmentItem,
     AssessmentQuestionChoice, AssignmentDetailQuestion, AssignmentDetailResponse, AssignmentItem,
-    AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch, KeyValueAnswerMapping,
-    LeaderboardEntry, LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording,
-    MatchColumnLeftItem, MatchColumnRightItem, MatchTheColumnsData, NewtonLoginResponse,
-    NewtonMeResponse, NewtonMessageResponse, ResolvedPlayground, SheetTimetablePayload,
-    SubjectAttendanceStat, SubjectStub,
+    AuthSession, BatchPerformanceMetrics, CodeRunRequest, CodeRunResult, CodingLatestSubmission,
+    CodingPlaygroundDetail, CodingPlaygroundHint, CodingPlaygroundLanguage,
+    CodingPlaygroundTestCase, CodingPlaygroundUser, CodingSavePayload, CodingSaveResult,
+    CodingSubmissionDetail, CodingSubmissionSummary, ContestItem, CreateSupportRequestPayload,
+    DegreeBatch, KeyValueAnswerMapping, LeaderboardEntry, LeaderboardPage, LectureItem,
+    LectureSlotItem, LectureVideoRecording, MatchColumnLeftItem, MatchColumnRightItem,
+    MatchTheColumnsData, NewtonLoginResponse, NewtonMeResponse, NewtonMessageResponse,
+    ResolvedPlayground, SheetTimetablePayload, SubjectAttendanceStat, SubjectStub,
+    SubmissionTestCaseResult, SupportCategory, SupportIssueType, SupportRequestActivityItem,
+    SupportRequestBaselineChange, SupportRequestComment, SupportRequestContestRef,
+    SupportRequestCourseRef, SupportRequestDetail, SupportRequestPerson, SupportRequestSummary,
+    SupportRequestTicketInfo, SupportRequestUpload, UploadedSupportFile,
 };
 
 pub struct NewtonClient {
@@ -1098,6 +1105,1080 @@ impl NewtonClient {
             url: playground_url,
             question_type,
         })
+    }
+
+    fn base64_encode(bytes: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+        let mut i = 0;
+        while i < bytes.len() {
+            let b0 = bytes[i] as u32;
+            let b1 = if i + 1 < bytes.len() {
+                bytes[i + 1] as u32
+            } else {
+                0
+            };
+            let b2 = if i + 2 < bytes.len() {
+                bytes[i + 2] as u32
+            } else {
+                0
+            };
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            if i + 1 < bytes.len() {
+                out.push(TABLE[((n >> 6) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            if i + 2 < bytes.len() {
+                out.push(TABLE[(n & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            i += 3;
+        }
+        out
+    }
+
+    fn base64_decode_bytes(input: &str) -> Result<Vec<u8>, String> {
+        let mut out = Vec::with_capacity((input.len() * 3) / 4);
+        let mut buf: u32 = 0;
+        let mut bits: u8 = 0;
+        for b in input.bytes() {
+            if b.is_ascii_whitespace() {
+                continue;
+            }
+            if b == b'=' {
+                break;
+            }
+            let val = match b {
+                b'A'..=b'Z' => b - b'A',
+                b'a'..=b'z' => b - b'a' + 26,
+                b'0'..=b'9' => b - b'0' + 52,
+                b'+' => 62,
+                b'/' => 63,
+                _ => return Err("Invalid base64 character".to_string()),
+            } as u32;
+            buf = (buf << 6) | val;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(((buf >> bits) & 0xff) as u8);
+            }
+        }
+        Ok(out)
+    }
+
+    fn decode_optional_base64(value: Option<&serde_json::Value>) -> Option<String> {
+        let raw = value?.as_str()?;
+        match Self::base64_decode_bytes(raw) {
+            Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(_) => Some(raw.to_string()),
+        }
+    }
+
+    fn compose_judge0_source(
+        pre: Option<&str>,
+        user: &str,
+        post: Option<&str>,
+    ) -> String {
+        let mut parts: Vec<&str> = Vec::with_capacity(3);
+        if let Some(p) = pre {
+            if !p.trim().is_empty() {
+                parts.push(p);
+            }
+        }
+        parts.push(user);
+        if let Some(p) = post {
+            if !p.trim().is_empty() {
+                parts.push(p);
+            }
+        }
+        parts.join("\n")
+    }
+
+    fn judge0_status_description(status_id: i64) -> &'static str {
+        match status_id {
+            1 => "In Queue",
+            2 => "Processing",
+            3 => "Accepted",
+            4 => "Wrong Answer",
+            5 => "Time Limit Exceeded",
+            6 => "Compilation Error",
+            7 => "Runtime Error (SIGSEGV)",
+            8 => "Runtime Error (SIGXFSZ)",
+            9 => "Runtime Error (SIGFPE)",
+            10 => "Runtime Error (SIGABRT)",
+            11 => "Runtime Error (NZEC)",
+            12 => "Runtime Error (Other)",
+            13 => "Internal Error",
+            14 => "Exec Format Error",
+            15 => "Memory Limit Exceeded",
+            _ => "Unknown",
+        }
+    }
+
+    fn parse_submission_test_cases(raw: Option<&serde_json::Value>) -> Vec<SubmissionTestCaseResult> {
+        let Some(arr) = raw.and_then(|v| v.as_array()) else {
+            return Vec::new();
+        };
+        arr.iter()
+            .map(|tc| {
+                let meta = tc.get("assignment_question_test_case_mapping");
+                let status = Self::parse_flexible_i64(tc.get("status")).unwrap_or(0);
+                let status_text = tc
+                    .get("status_text")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| Self::judge0_status_description(status).to_string());
+                SubmissionTestCaseResult {
+                    hash: meta
+                        .and_then(|m| m.get("hash"))
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    title: meta
+                        .and_then(|m| m.get("title"))
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned),
+                    hidden: meta
+                        .and_then(|m| m.get("hidden"))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true),
+                    input: meta
+                        .and_then(|m| m.get("input"))
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    output: meta
+                        .and_then(|m| m.get("output"))
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    status,
+                    status_text,
+                    time: Self::parse_flexible_f64(tc.get("time")),
+                    memory: Self::parse_flexible_i64(tc.get("memory")),
+                }
+            })
+            .collect()
+    }
+
+    pub async fn fetch_coding_playground(
+        &self,
+        access_token: &str,
+        playground_hash: &str,
+    ) -> Result<CodingPlaygroundDetail, String> {
+        if !Self::is_safe_segment(playground_hash) {
+            return Err("Invalid playground identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/playground/coding/h/{}/",
+            NEWTON_BASE_URL, playground_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid playground payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to load coding playground (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let aq = data.get("assignment_question");
+        let assignment = data.get("assignment");
+        let course_user_mapping = data.get("assignment_course_user_mapping");
+        let aq_user_mapping = data.get("assignment_course_user_question_mapping");
+
+        let languages: Vec<CodingPlaygroundLanguage> = aq
+            .and_then(|q| q.get("assignment_question_language_mappings"))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|lm| {
+                        let language_id = Self::parse_flexible_i64(lm.get("language_id"))?;
+                        let language_text = lm
+                            .get("language_text")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Plain Text")
+                            .to_string();
+                        Some(CodingPlaygroundLanguage {
+                            hash: lm
+                                .get("hash")
+                                .and_then(|v| v.as_str())
+                                .map(ToOwned::to_owned),
+                            language_id,
+                            language_text,
+                            function_code: lm
+                                .get("function_code")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            pre_function_code: lm
+                                .get("pre_function_code")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            post_function_code: lm
+                                .get("post_function_code")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            cpu_time_limit: Self::parse_flexible_f64(lm.get("cpu_time_limit")),
+                            cpu_extra_time: Self::parse_flexible_f64(lm.get("cpu_extra_time")),
+                            wall_time_limit: Self::parse_flexible_f64(lm.get("wall_time_limit")),
+                            memory_limit: Self::parse_flexible_i64(lm.get("memory_limit")),
+                            stack_limit: Self::parse_flexible_i64(lm.get("stack_limit")),
+                            max_processes_and_or_threads: Self::parse_flexible_i64(
+                                lm.get("max_processes_and_or_threads"),
+                            ),
+                            max_file_size: Self::parse_flexible_i64(lm.get("max_file_size")),
+                            number_of_runs: Self::parse_flexible_i64(lm.get("number_of_runs")),
+                            enable_network: lm.get("enable_network").and_then(|v| v.as_bool()),
+                            enable_per_process_and_thread_time_limit: lm
+                                .get("enable_per_process_and_thread_time_limit")
+                                .and_then(|v| v.as_bool()),
+                            enable_per_process_and_thread_memory_limit: lm
+                                .get("enable_per_process_and_thread_memory_limit")
+                                .and_then(|v| v.as_bool()),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let test_cases: Vec<CodingPlaygroundTestCase> = aq
+            .and_then(|q| q.get("assignment_question_test_case_mappings"))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|tc| {
+                        let hash = tc.get("hash").and_then(|v| v.as_str())?.to_string();
+                        Some(CodingPlaygroundTestCase {
+                            hash,
+                            hidden: tc
+                                .get("hidden")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(true),
+                            title: tc
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(ToOwned::to_owned),
+                            input: tc
+                                .get("input")
+                                .and_then(|v| v.as_str())
+                                .map(ToOwned::to_owned),
+                            output: tc
+                                .get("output")
+                                .and_then(|v| v.as_str())
+                                .map(ToOwned::to_owned),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let hints: Vec<CodingPlaygroundHint> = aq
+            .and_then(|q| q.get("assignment_question_hint_mappings"))
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|h| {
+                        let hash = h.get("hash").and_then(|v| v.as_str())?.to_string();
+                        let text = h
+                            .get("hint_text")
+                            .or_else(|| h.get("hint"))
+                            .or_else(|| h.get("text"))
+                            .or_else(|| h.get("content"))
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(ToOwned::to_owned);
+                        let unlocked = h
+                            .get("is_unlocked")
+                            .or_else(|| h.get("unlocked"))
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(text.is_some());
+                        Some(CodingPlaygroundHint {
+                            hash,
+                            title: h
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(ToOwned::to_owned),
+                            text,
+                            unlocked,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let language_id = Self::parse_flexible_i64(data.get("language_id"))
+            .or_else(|| languages.first().map(|l| l.language_id));
+        let default_fn = language_id
+            .and_then(|id| languages.iter().find(|l| l.language_id == id))
+            .map(|l| l.function_code.as_str())
+            .unwrap_or("");
+
+        let source_code = data
+            .get("source_code")
+            .and_then(|v| v.as_str())
+            .unwrap_or(default_fn)
+            .to_string();
+
+        let non_empty = |obj: Option<&serde_json::Value>, key: &str| {
+            obj.and_then(|o| o.get(key))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+        };
+
+        let user = data.get("user").map(|u| CodingPlaygroundUser {
+            username: u
+                .get("username")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            first_name: u
+                .get("first_name")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            last_name: u
+                .get("last_name")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+        });
+
+        let has_telemetry_token = data
+            .get("playground_telemetry_service_token")
+            .map(|v| match v {
+                serde_json::Value::Null => false,
+                serde_json::Value::String(s) => !s.trim().is_empty(),
+                serde_json::Value::Bool(b) => *b,
+                serde_json::Value::Object(map) => !map.is_empty(),
+                _ => true,
+            })
+            .unwrap_or(false);
+
+        let resolved_hash = data
+            .get("hash")
+            .and_then(|v| v.as_str())
+            .filter(|s| Self::is_safe_segment(s))
+            .unwrap_or(playground_hash)
+            .to_string();
+
+        let fallback_url = format!("{}/playground/code/{}/", NEWTON_BASE_URL, resolved_hash);
+
+        Ok(CodingPlaygroundDetail {
+            hash: resolved_hash,
+            title: data
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Coding Playground")
+                .to_string(),
+            assignment_hash: assignment
+                .and_then(|a| a.get("hash"))
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            assignment_title: assignment
+                .and_then(|a| a.get("title"))
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            course_hash: assignment
+                .and_then(|a| a.get("course"))
+                .and_then(|c| c.get("hash"))
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            question_hash: aq
+                .and_then(|q| q.get("hash"))
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            question_title: aq
+                .and_then(|q| q.get("question_title"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("Coding Problem")
+                .to_string(),
+            question_text: non_empty(aq, "question_text"),
+            question_thumbnail: non_empty(aq, "question_thumbnail"),
+            input: non_empty(aq, "input"),
+            output: non_empty(aq, "output"),
+            example: non_empty(aq, "example"),
+            constraints: non_empty(aq, "constraints"),
+            question_type: Self::parse_flexible_i64(aq.and_then(|q| q.get("question_type"))),
+            question_type_text: non_empty(aq, "question_type_text"),
+            max_marks: Self::parse_flexible_f64(aq.and_then(|q| q.get("max_marks"))),
+            earned_points: Self::parse_flexible_f64(aq_user_mapping.and_then(|m| m.get("points"))),
+            max_achievable_points: Self::parse_flexible_f64(
+                aq_user_mapping.and_then(|m| m.get("max_achievable_points")),
+            ),
+            source_code,
+            scratchpad_content: data
+                .get("scratchpad_content")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            standard_input: data
+                .get("standard_input")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            language_id,
+            language_text: data
+                .get("language_text")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            last_saved_at: Self::parse_flexible_i64(data.get("last_saved_at")),
+            locked: data
+                .get("locked")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            is_proctored_exam: assignment
+                .and_then(|a| a.get("is_proctored_exam"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            has_telemetry_token,
+            completed: course_user_mapping
+                .and_then(|m| m.get("completed"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            end_timestamp: course_user_mapping
+                .and_then(|m| m.get("end_timestamp"))
+                .cloned()
+                .filter(|v| !v.is_null())
+                .or_else(|| {
+                    assignment
+                        .and_then(|a| a.get("end_timestamp"))
+                        .cloned()
+                        .filter(|v| !v.is_null())
+                }),
+            remaining_duration: course_user_mapping
+                .and_then(|m| m.get("remaining_duration"))
+                .cloned()
+                .filter(|v| !v.is_null()),
+            can_view_solution: data
+                .get("can_view_solution")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            editorial: data
+                .get("assignment_question_editorial")
+                .cloned()
+                .filter(|v| !v.is_null()),
+            available_hints: Self::parse_flexible_i64(aq.and_then(|q| q.get("available_hints")))
+                .unwrap_or(0),
+            total_hints: Self::parse_flexible_i64(aq.and_then(|q| q.get("total_hints")))
+                .unwrap_or(hints.len() as i64),
+            hints,
+            languages,
+            test_cases,
+            user,
+            fallback_url,
+        })
+    }
+
+    async fn patch_coding_playground(
+        &self,
+        access_token: &str,
+        payload: &CodingSavePayload,
+        run_hidden: bool,
+    ) -> Result<CodingSaveResult, String> {
+        if !Self::is_safe_segment(&payload.playground_hash) {
+            return Err("Invalid playground identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/playground/coding/h/{}/?run_hidden_test_cases={}",
+            NEWTON_BASE_URL, payload.playground_hash, run_hidden
+        );
+
+        let mut body = json!({
+            "hash": payload.playground_hash,
+            "standard_input": payload.standard_input,
+            "source_code": payload.source_code,
+            "language_id": payload.language_id,
+            "run_hidden_test": run_hidden,
+            "is_force_save": true
+        });
+        if let Some(last_saved_at) = payload.last_saved_at {
+            body["last_saved_at"] = json!(last_saved_at);
+        }
+        if let Some(scratchpad) = &payload.scratchpad_content {
+            body["scratchpad_content"] = json!(scratchpad);
+        }
+
+        let response = self
+            .http
+            .patch(url)
+            .headers(headers)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                if run_hidden {
+                    format!("Submission failed (HTTP {})", status.as_u16())
+                } else {
+                    format!("Save failed (HTTP {})", status.as_u16())
+                },
+            ));
+        }
+
+        Ok(CodingSaveResult {
+            last_saved_at: Self::parse_flexible_i64(data.get("last_saved_at")),
+        })
+    }
+
+    pub async fn save_coding_playground(
+        &self,
+        access_token: &str,
+        payload: CodingSavePayload,
+    ) -> Result<CodingSaveResult, String> {
+        self.patch_coding_playground(access_token, &payload, false)
+            .await
+    }
+
+    pub async fn submit_coding_playground(
+        &self,
+        access_token: &str,
+        payload: CodingSavePayload,
+    ) -> Result<CodingSaveResult, String> {
+        self.patch_coding_playground(access_token, &payload, true)
+            .await
+    }
+
+    pub async fn run_code_judge0(
+        &self,
+        access_token: &str,
+        req: CodeRunRequest,
+    ) -> Result<CodeRunResult, String> {
+        let mut headers = Self::bearer_headers(access_token)?;
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(ORIGIN, HeaderValue::from_static(NEWTON_BASE_URL));
+
+        let composed = Self::compose_judge0_source(
+            req.pre_function_code.as_deref(),
+            &req.source_code,
+            req.post_function_code.as_deref(),
+        );
+
+        let mut body = json!({
+            "source_code": Self::base64_encode(composed.as_bytes()),
+            "stdin": Self::base64_encode(req.stdin.as_bytes()),
+            "language_id": req.language_id
+        });
+        if let Some(v) = req.cpu_time_limit {
+            body["cpu_time_limit"] = json!(v);
+        }
+        if let Some(v) = req.cpu_extra_time {
+            body["cpu_extra_time"] = json!(v);
+        }
+        if let Some(v) = req.wall_time_limit {
+            body["wall_time_limit"] = json!(v);
+        }
+        if let Some(v) = req.memory_limit {
+            body["memory_limit"] = json!(v);
+        }
+        if let Some(v) = req.stack_limit {
+            body["stack_limit"] = json!(v);
+        }
+        if let Some(v) = req.max_processes_and_or_threads {
+            body["max_processes_and_or_threads"] = json!(v);
+        }
+        if let Some(v) = req.max_file_size {
+            body["max_file_size"] = json!(v);
+        }
+        if let Some(v) = req.number_of_runs {
+            body["number_of_runs"] = json!(v);
+        }
+        if let Some(v) = req.enable_network {
+            body["enable_network"] = json!(v);
+        }
+
+        let create_url = format!(
+            "{}/submissions/?base64_encoded=true&wait=false",
+            JUDGE0_BASE_URL
+        );
+        let response = self
+            .http
+            .post(create_url)
+            .headers(headers)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| "Network error contacting code runner".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        let created: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &created,
+                format!("Code runner rejected request (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let token = created
+            .get("token")
+            .and_then(|v| v.as_str())
+            .filter(|s| Self::is_safe_segment(s))
+            .ok_or_else(|| "Code runner did not return a job token".to_string())?
+            .to_string();
+
+        let poll_url = format!(
+            "{}/submissions/{}/?base64_encoded=true&wait=false&fields=token,time,memory,stdout,stderr,compile_output,message,status,assets,language_id",
+            JUDGE0_BASE_URL, token
+        );
+
+        let delays_ms: &[u64] = &[250, 350, 450, 600, 750, 900];
+        for attempt in 0..32 {
+            let sleep_ms = delays_ms
+                .get(attempt)
+                .copied()
+                .unwrap_or(*delays_ms.last().unwrap());
+            tokio::time::sleep(std::time::Duration::from_millis(sleep_ms)).await;
+
+            let poll_headers = Self::bearer_headers(access_token)?;
+            let poll_res = self
+                .http
+                .get(&poll_url)
+                .headers(poll_headers)
+                .send()
+                .await
+                .map_err(|_| "Network error polling code runner".to_string())?;
+
+            let poll_status = poll_res.status();
+            if poll_status.as_u16() == 401 {
+                return Err("UNAUTHORIZED".to_string());
+            }
+            let data: serde_json::Value = poll_res.json().await.unwrap_or_default();
+            if !poll_status.is_success() {
+                return Err(Self::extract_api_error(
+                    &data,
+                    format!("Failed to poll execution result (HTTP {})", poll_status.as_u16()),
+                ));
+            }
+
+            let status_id = Self::parse_flexible_i64(
+                data.get("status").and_then(|s| s.get("id")),
+            )
+            .unwrap_or(0);
+
+            if status_id > 2 {
+                let status_description = data
+                    .get("status")
+                    .and_then(|s| s.get("description"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| Self::judge0_status_description(status_id).to_string());
+                return Ok(CodeRunResult {
+                    token: Some(token),
+                    status_id,
+                    status_description,
+                    stdout: Self::decode_optional_base64(data.get("stdout")),
+                    stderr: Self::decode_optional_base64(data.get("stderr")),
+                    compile_output: Self::decode_optional_base64(data.get("compile_output")),
+                    message: Self::decode_optional_base64(data.get("message")),
+                    time: data
+                        .get("time")
+                        .and_then(|v| match v {
+                            serde_json::Value::String(s) => Some(s.clone()),
+                            serde_json::Value::Number(n) => Some(n.to_string()),
+                            _ => None,
+                        }),
+                    memory: Self::parse_flexible_i64(data.get("memory")),
+                    language_id: Self::parse_flexible_i64(data.get("language_id")),
+                });
+            }
+        }
+
+        Err("Execution timed out waiting for Judge0 result".to_string())
+    }
+
+    pub async fn run_expected_output(
+        &self,
+        access_token: &str,
+        playground_hash: &str,
+        stdin: String,
+    ) -> Result<CodeRunResult, String> {
+        if !Self::is_safe_segment(playground_hash) {
+            return Err("Invalid playground identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/playground/coding/h/{}/run_code_against_demo_code/",
+            NEWTON_BASE_URL, playground_hash
+        );
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .json(&json!({ "stdin": stdin }))
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        let data: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Expected output generation failed (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let status_id =
+            Self::parse_flexible_i64(data.get("status").and_then(|s| s.get("id"))).unwrap_or(3);
+        let status_description = data
+            .get("status")
+            .and_then(|s| s.get("description"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| Self::judge0_status_description(status_id).to_string());
+
+        Ok(CodeRunResult {
+            token: data
+                .get("token")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            status_id,
+            status_description,
+            stdout: Self::decode_optional_base64(data.get("stdout")),
+            stderr: Self::decode_optional_base64(data.get("stderr")),
+            compile_output: Self::decode_optional_base64(data.get("compile_output")),
+            message: Self::decode_optional_base64(data.get("message")),
+            time: data.get("time").and_then(|v| match v {
+                serde_json::Value::String(s) => Some(s.clone()),
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            }),
+            memory: Self::parse_flexible_i64(data.get("memory")),
+            language_id: Self::parse_flexible_i64(data.get("language_id")),
+        })
+    }
+
+    pub async fn fetch_latest_coding_submission(
+        &self,
+        access_token: &str,
+        playground_hash: &str,
+        username: &str,
+    ) -> Result<CodingLatestSubmission, String> {
+        if !Self::is_safe_segment(playground_hash) {
+            return Err("Invalid playground identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let mut url = Url::parse(&format!(
+            "{}/api/v1/playground/coding/h/{}/latest_submission/",
+            NEWTON_BASE_URL, playground_hash
+        ))
+        .map_err(|_| "Invalid URL".to_string())?;
+        if !username.trim().is_empty() {
+            url.query_pairs_mut()
+                .append_pair("username", username.trim());
+        }
+
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        let data: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to check latest submission (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let hash = data
+            .get("hash")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+
+        if hash.is_none() {
+            return Ok(CodingLatestSubmission {
+                has_submission: false,
+                is_pending: false,
+                hash: None,
+                current_status: 0,
+                wrong_submission: false,
+                number_of_test_cases_passing: 0,
+                total_test_cases: 0,
+                submission_score: None,
+                test_cases: Vec::new(),
+            });
+        }
+
+        let current_status = Self::parse_flexible_i64(data.get("current_status")).unwrap_or(0);
+        let test_cases =
+            Self::parse_submission_test_cases(data.get("submission_test_case_mappings"));
+        let build_pending = data
+            .get("build_status")
+            .and_then(|v| v.as_str())
+            .map(|s| matches!(s.to_ascii_uppercase().as_str(), "PENDING" | "RUNNING"))
+            .unwrap_or(false);
+        let any_tc_pending = test_cases.iter().any(|tc| tc.status <= 2);
+        let is_pending = current_status <= 2 || any_tc_pending || build_pending;
+        let total_test_cases = test_cases.len() as i64;
+        let number_of_test_cases_passing =
+            Self::parse_flexible_i64(data.get("number_of_test_cases_passing")).unwrap_or(0);
+
+        Ok(CodingLatestSubmission {
+            has_submission: true,
+            is_pending,
+            hash,
+            current_status,
+            wrong_submission: data
+                .get("wrong_submission")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            number_of_test_cases_passing,
+            total_test_cases,
+            submission_score: Self::parse_flexible_f64(data.get("submission_score")),
+            test_cases,
+        })
+    }
+
+    pub async fn fetch_all_coding_submissions(
+        &self,
+        access_token: &str,
+        playground_hash: &str,
+    ) -> Result<Vec<CodingSubmissionSummary>, String> {
+        if !Self::is_safe_segment(playground_hash) {
+            return Err("Invalid playground identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/playground/coding/h/{}/all_submission/",
+            NEWTON_BASE_URL, playground_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        let data: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to load submissions (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let arr = data
+            .as_array()
+            .or_else(|| data.get("results").and_then(|v| v.as_array()));
+        let Some(items) = arr else {
+            return Ok(Vec::new());
+        };
+
+        Ok(items
+            .iter()
+            .filter_map(|item| {
+                let hash = item.get("hash").and_then(|v| v.as_str())?.to_string();
+                Some(CodingSubmissionSummary {
+                    hash,
+                    all_test_cases_passing: item
+                        .get("all_test_cases_passing")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    current_status: Self::parse_flexible_i64(item.get("current_status"))
+                        .unwrap_or(0),
+                    wrong_submission: item
+                        .get("wrong_submission")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    number_of_test_cases_passing: Self::parse_flexible_i64(
+                        item.get("number_of_test_cases_passing"),
+                    )
+                    .unwrap_or(0),
+                    username: item
+                        .get("user")
+                        .and_then(|u| u.get("username"))
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn fetch_coding_submission_detail(
+        &self,
+        access_token: &str,
+        playground_hash: &str,
+        submission_hash: &str,
+    ) -> Result<CodingSubmissionDetail, String> {
+        if !Self::is_safe_segment(playground_hash) || !Self::is_safe_segment(submission_hash) {
+            return Err("Invalid submission identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/playground/coding/h/{}/submission/h/{}/details/",
+            NEWTON_BASE_URL, playground_hash, submission_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        let data: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to load submission details (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        Ok(CodingSubmissionDetail {
+            source_code: data
+                .get("source_code")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            test_cases: Self::parse_submission_test_cases(
+                data.get("submission_test_case_mappings"),
+            ),
+        })
+    }
+
+    pub async fn fetch_coding_solution(
+        &self,
+        access_token: &str,
+        playground_hash: &str,
+    ) -> Result<serde_json::Value, String> {
+        if !Self::is_safe_segment(playground_hash) {
+            return Err("Invalid playground identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/playground/coding/h/{}/solution/",
+            NEWTON_BASE_URL, playground_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        let data: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Solution is not available (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        Ok(data)
+    }
+
+    pub async fn unlock_coding_hint(
+        &self,
+        access_token: &str,
+        playground_hash: &str,
+        hint_hash: &str,
+    ) -> Result<serde_json::Value, String> {
+        if !Self::is_safe_segment(playground_hash) || !Self::is_safe_segment(hint_hash) {
+            return Err("Invalid hint identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/playground/coding/h/{}/next_hint/",
+            NEWTON_BASE_URL, playground_hash
+        );
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .json(&json!({ "hint_hash": hint_hash }))
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+        let data: serde_json::Value = response.json().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to unlock hint (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        Ok(data)
     }
 
     pub async fn fetch_assessments(
@@ -2294,6 +3375,1007 @@ impl NewtonClient {
         Ok(stats)
     }
 
+    fn format_person_name(person: &serde_json::Value) -> Option<String> {
+        let first = person
+            .get("first_name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        let last = person
+            .get("last_name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        let full = format!("{} {}", first, last).trim().to_string();
+        if !full.is_empty() {
+            return Some(full);
+        }
+        person
+            .get("username")
+            .or_else(|| person.get("user_name"))
+            .or_else(|| person.get("name"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+    }
+
+    fn parse_support_person(val: Option<&serde_json::Value>) -> Option<SupportRequestPerson> {
+        let obj = val?.as_object()?;
+        Some(SupportRequestPerson {
+            first_name: obj
+                .get("first_name")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            last_name: obj
+                .get("last_name")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            username: obj
+                .get("username")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+        })
+    }
+
+    fn parse_support_ticket_info(
+        val: Option<&serde_json::Value>,
+    ) -> Option<SupportRequestTicketInfo> {
+        let obj = val?.as_object()?;
+        Some(SupportRequestTicketInfo {
+            category: Self::parse_flexible_i64(obj.get("category")),
+            category_label: obj
+                .get("category_label")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            issue_type: obj
+                .get("issue_type")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            issue_type_label: obj
+                .get("issue_type_label")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+        })
+    }
+
+    fn normalize_request_upload(entry: &serde_json::Value) -> Option<SupportRequestUpload> {
+        let inner = entry.get("user_upload").unwrap_or(entry);
+        let url = inner
+            .get("url")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+        let url = url?;
+        let hash = inner
+            .get("hash")
+            .or_else(|| entry.get("hash"))
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let name = inner
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let created_at = entry
+            .get("created_at")
+            .or_else(|| inner.get("created_at"))
+            .or_else(|| entry.get("uploaded_at"))
+            .cloned()
+            .filter(|v| !v.is_null());
+
+        Some(SupportRequestUpload {
+            hash,
+            name,
+            url: Some(url),
+            created_at,
+        })
+    }
+
+    fn parse_request_uploads(val: Option<&serde_json::Value>) -> Vec<SupportRequestUpload> {
+        val.and_then(|v| v.as_array())
+            .map(|arr| arr.iter().filter_map(Self::normalize_request_upload).collect())
+            .unwrap_or_default()
+    }
+
+    fn parse_request_comment(entry: &serde_json::Value) -> SupportRequestComment {
+        let id = entry
+            .get("hash")
+            .or_else(|| entry.get("id"))
+            .and_then(|v| match v {
+                serde_json::Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .or_else(|| {
+                entry.get("created_at").map(|v| match v {
+                    serde_json::Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                })
+            })
+            .unwrap_or_else(|| "comment".to_string());
+
+        let author_name = entry
+            .get("user")
+            .and_then(Self::format_person_name)
+            .or_else(|| {
+                entry
+                    .get("author_name")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+            })
+            .unwrap_or_else(|| "Support".to_string());
+
+        let uploads = Self::parse_request_uploads(
+            entry
+                .get("user_upload_mappings")
+                .or_else(|| entry.get("uploads")),
+        );
+
+        SupportRequestComment {
+            id,
+            created_at: entry.get("created_at").cloned().filter(|v| !v.is_null()),
+            author_name,
+            comment: entry
+                .get("comment")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            uploads,
+        }
+    }
+
+    fn format_comment_error(status: u16, data: &serde_json::Value) -> String {
+        if status == 403 {
+            return "You can't comment on this request.".to_string();
+        }
+        if status == 400 {
+            if let Some(code) = data.get("error_code").and_then(|v| v.as_str()) {
+                match code {
+                    "E190" => return "Please add a comment or attachment.".to_string(),
+                    "E1282" => return "Request not found.".to_string(),
+                    _ => {}
+                }
+            }
+        }
+        Self::extract_api_error(data, "Failed to post your comment. Please try again.".to_string())
+    }
+
+    fn build_create_user_request_body(
+        payload: &CreateSupportRequestPayload,
+    ) -> Result<serde_json::Value, String> {
+        if !Self::is_safe_segment(&payload.course_hash) {
+            return Err("Invalid course identifier".to_string());
+        }
+
+        let reason_text = payload.reason_text.trim();
+        if reason_text.is_empty() {
+            return Err("Please describe your request.".to_string());
+        }
+
+        match payload.request_type {
+            1 => {
+                let reason_type = payload
+                    .reason_type
+                    .ok_or_else(|| "Please select a reason.".to_string())?;
+                let start_date = payload
+                    .user_requested_start_date
+                    .ok_or_else(|| "Start date is required.".to_string())?;
+                let end_date = payload
+                    .user_requested_end_date
+                    .ok_or_else(|| "End date is required.".to_string())?;
+                if end_date < start_date {
+                    return Err("End date must be on or after start date.".to_string());
+                }
+                let is_all = payload.is_for_all_learning_courses.unwrap_or(true);
+                if !is_all && payload.learning_course_hashes.is_empty() {
+                    return Err("Select at least one course.".to_string());
+                }
+                if payload.upload_hashes.is_empty() {
+                    return Err("Attach at least one supporting PDF document.".to_string());
+                }
+
+                let mut obj = json!({
+                    "course_hash": payload.course_hash,
+                    "request_type": 1,
+                    "reason_type": reason_type,
+                    "reason_text": reason_text,
+                    "upload_hashes": payload.upload_hashes,
+                    "user_requested_start_date": start_date,
+                    "user_requested_end_date": end_date,
+                    "is_for_all_learning_courses": is_all
+                });
+                if !is_all {
+                    obj["learning_course_hashes"] = json!(payload.learning_course_hashes);
+                }
+                Ok(obj)
+            }
+            2 => {
+                let reason_type = payload
+                    .reason_type
+                    .ok_or_else(|| "Please select a reason.".to_string())?;
+                if payload.contests.len() != 1 {
+                    return Err("Select the contest you missed.".to_string());
+                }
+                if payload.upload_hashes.is_empty() {
+                    return Err("Attach at least one supporting PDF document.".to_string());
+                }
+
+                Ok(json!({
+                    "course_hash": payload.course_hash,
+                    "request_type": 2,
+                    "reason_type": reason_type,
+                    "reason_text": reason_text,
+                    "upload_hashes": payload.upload_hashes,
+                    "contests": payload.contests
+                }))
+            }
+            4 => {
+                let issue_type = payload
+                    .issue_type
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "Please select an issue type.".to_string())?;
+
+                Ok(json!({
+                    "course_hash": payload.course_hash,
+                    "request_type": 4,
+                    "issue_type": issue_type,
+                    "reason_text": reason_text,
+                    "upload_hashes": payload.upload_hashes
+                }))
+            }
+            _ => Err("Unsupported request type.".to_string()),
+        }
+    }
+
+    pub async fn fetch_user_requests(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+    ) -> Result<Vec<SupportRequestSummary>, String> {
+        if !Self::is_safe_segment(course_hash) {
+            return Err("Invalid course identifier".to_string());
+        }
+
+        let mut all = Vec::new();
+        let limit = 100usize;
+
+        for page in 0..5usize {
+            let offset = page * limit;
+            let headers = Self::bearer_headers(access_token)?;
+            let url = format!(
+                "{}/api/v1/user_request/list/?course_hash={}&limit={}&offset={}",
+                NEWTON_BASE_URL, course_hash, limit, offset
+            );
+            let response = self
+                .http
+                .get(url)
+                .headers(headers)
+                .send()
+                .await
+                .map_err(|_| "Network error".to_string())?;
+
+            let status = response.status();
+            if status.as_u16() == 401 {
+                return Err("UNAUTHORIZED".to_string());
+            }
+
+            let data: serde_json::Value = response
+                .json()
+                .await
+                .map_err(|_| "Invalid requests payload".to_string())?;
+
+            if !status.is_success() {
+                return Err(Self::extract_api_error(
+                    &data,
+                    format!("Failed to load requests (HTTP {})", status.as_u16()),
+                ));
+            }
+
+            let (items, has_next) = if let Some(arr) = data.as_array() {
+                (arr.clone(), false)
+            } else {
+                let arr = data
+                    .get("results")
+                    .or_else(|| data.get("data"))
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                let next = data
+                    .get("next")
+                    .map(|v| !v.is_null() && v.as_str().map(|s| !s.is_empty()).unwrap_or(false))
+                    .unwrap_or(false);
+                (arr, next)
+            };
+
+            let batch_len = items.len();
+            for item in &items {
+                let Some(hash) = item.get("hash").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                all.push(SupportRequestSummary {
+                    hash: hash.to_string(),
+                    request_type: Self::parse_flexible_i64(item.get("request_type")).unwrap_or(1),
+                    request_type_display: item
+                        .get("request_type_display")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    user_request_status: Self::parse_flexible_i64(item.get("user_request_status"))
+                        .unwrap_or(1),
+                    user_request_status_display: item
+                        .get("user_request_status_display")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    reason_type: Self::parse_flexible_i64(item.get("reason_type")),
+                    reason_type_display: item
+                        .get("reason_type_display")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                    user_requested_start_date: Self::parse_flexible_i64(
+                        item.get("user_requested_start_date"),
+                    ),
+                    user_requested_end_date: Self::parse_flexible_i64(
+                        item.get("user_requested_end_date"),
+                    ),
+                    created_at: Self::parse_flexible_i64(item.get("created_at")),
+                    created_by: Self::parse_support_person(item.get("created_by")),
+                    user_request_support_ticket: Self::parse_support_ticket_info(
+                        item.get("user_request_support_ticket"),
+                    ),
+                });
+            }
+
+            if !has_next || batch_len < limit {
+                break;
+            }
+        }
+
+        Ok(all)
+    }
+
+    pub async fn fetch_user_request_detail(
+        &self,
+        access_token: &str,
+        request_hash: &str,
+    ) -> Result<SupportRequestDetail, String> {
+        if !Self::is_safe_segment(request_hash) {
+            return Err("Invalid request identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/user_request/h/{}/detail/",
+            NEWTON_BASE_URL, request_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid request detail payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to load request details (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let learning_courses = data
+            .get("learning_courses")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|c| {
+                        let hash = c.get("hash").and_then(|v| v.as_str())?.to_string();
+                        let title = c
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&hash)
+                            .to_string();
+                        Some(SupportRequestCourseRef {
+                            hash,
+                            title,
+                            short_display_name: c
+                                .get("short_display_name")
+                                .and_then(|v| v.as_str())
+                                .map(ToOwned::to_owned),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let contests = data
+            .get("contests")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|c| {
+                        let hash = c.get("hash").and_then(|v| v.as_str())?.to_string();
+                        let contest_type = c
+                            .get("contest_type")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let title = c
+                            .get("title")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&hash)
+                            .to_string();
+                        Some(SupportRequestContestRef {
+                            contest_type,
+                            hash,
+                            title,
+                            start_timestamp: Self::parse_flexible_i64(c.get("start_timestamp")),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let activity_log = data
+            .get("activity_log")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|a| {
+                        let label = a
+                            .get("label")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())?
+                            .to_string();
+                        Some(SupportRequestActivityItem {
+                            label,
+                            timestamp: a.get("timestamp").cloned().filter(|v| !v.is_null()),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let comments = data
+            .get("user_request_comments")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().map(Self::parse_request_comment).collect())
+            .unwrap_or_default();
+
+        let baseline_changes = data
+            .get("learning_course_attendance_baseline_changes")
+            .and_then(|v| v.as_object())
+            .map(|map| {
+                map.iter()
+                    .map(|(course_hash, info)| SupportRequestBaselineChange {
+                        course_hash: course_hash.clone(),
+                        previous_percentage: Self::parse_flexible_f64(
+                            info.get("previous_attendance_baseline_percentage"),
+                        ),
+                        new_percentage: Self::parse_flexible_f64(
+                            info.get("new_attendance_baseline_percentage"),
+                        ),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        Ok(SupportRequestDetail {
+            hash: data
+                .get("hash")
+                .and_then(|v| v.as_str())
+                .unwrap_or(request_hash)
+                .to_string(),
+            request_type: Self::parse_flexible_i64(data.get("request_type")).unwrap_or(1),
+            request_type_display: data
+                .get("request_type_display")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            user_request_status: Self::parse_flexible_i64(data.get("user_request_status"))
+                .unwrap_or(1),
+            user_request_status_display: data
+                .get("user_request_status_display")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            reason_type: Self::parse_flexible_i64(data.get("reason_type")),
+            reason_type_display: data
+                .get("reason_type_display")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            reason_text: data
+                .get("reason_text")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned),
+            is_for_all_learning_courses: data
+                .get("is_for_all_learning_courses")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            learning_courses,
+            contests,
+            user_uploads: Self::parse_request_uploads(data.get("user_uploads")),
+            activity_log,
+            comments,
+            approver_note: data
+                .get("approver_note")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            approver_reason_type: data
+                .get("approver_reason_type")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            approver_reason_type_display: data
+                .get("approver_reason_type_display")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            user_requested_start_date: Self::parse_flexible_i64(
+                data.get("user_requested_start_date"),
+            ),
+            user_requested_end_date: Self::parse_flexible_i64(data.get("user_requested_end_date")),
+            approved_start_date: Self::parse_flexible_i64(data.get("approved_start_date")),
+            approved_end_date: Self::parse_flexible_i64(data.get("approved_end_date")),
+            created_at: Self::parse_flexible_i64(data.get("created_at")),
+            resolved_at: Self::parse_flexible_i64(data.get("resolved_at")),
+            created_by: Self::parse_support_person(data.get("created_by")),
+            user_request_support_ticket: Self::parse_support_ticket_info(
+                data.get("user_request_support_ticket"),
+            ),
+            baseline_changes,
+        })
+    }
+
+    pub async fn fetch_learning_courses(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+    ) -> Result<Vec<SupportRequestCourseRef>, String> {
+        if !Self::is_safe_segment(course_hash) {
+            return Err("Invalid course identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v2/course/h/{}/learning_course/all/?pagination=false",
+            NEWTON_BASE_URL, course_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid courses payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to load courses (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let arr = if let Some(list) = data.as_array() {
+            list.clone()
+        } else {
+            data.get("results")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+        };
+
+        Ok(arr
+            .iter()
+            .filter_map(|c| {
+                let hash = c.get("hash").and_then(|v| v.as_str())?.to_string();
+                let title = c
+                    .get("title")
+                    .or_else(|| c.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&hash)
+                    .to_string();
+                Some(SupportRequestCourseRef {
+                    hash,
+                    title,
+                    short_display_name: c
+                        .get("short_display_name")
+                        .and_then(|v| v.as_str())
+                        .map(ToOwned::to_owned),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn fetch_user_request_contests(
+        &self,
+        access_token: &str,
+        course_hash: &str,
+    ) -> Result<Vec<SupportRequestContestRef>, String> {
+        if !Self::is_safe_segment(course_hash) {
+            return Err("Invalid course identifier".to_string());
+        }
+
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/user_request/contest/list/?course_hash={}&pagination=false",
+            NEWTON_BASE_URL, course_hash
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid contests payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Couldn't load contests (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let arr = if let Some(list) = data.as_array() {
+            list.clone()
+        } else {
+            data.get("results")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+        };
+
+        Ok(arr
+            .iter()
+            .filter_map(|c| {
+                let hash = c.get("hash").and_then(|v| v.as_str())?.to_string();
+                let contest_type = c
+                    .get("contest_type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let title = c
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&hash)
+                    .to_string();
+                Some(SupportRequestContestRef {
+                    contest_type,
+                    hash,
+                    title,
+                    start_timestamp: Self::parse_flexible_i64(c.get("start_timestamp")),
+                })
+            })
+            .collect())
+    }
+
+    pub async fn fetch_support_categories(
+        &self,
+        access_token: &str,
+    ) -> Result<Vec<SupportCategory>, String> {
+        let headers = Self::bearer_headers(access_token)?;
+        let url = format!(
+            "{}/api/v1/user_request/category/list/?request_type=4",
+            NEWTON_BASE_URL
+        );
+        let response = self
+            .http
+            .get(url)
+            .headers(headers)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid categories payload".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Couldn't load categories (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let arr = if let Some(list) = data.as_array() {
+            list.clone()
+        } else {
+            data.get("results")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+        };
+
+        Ok(arr
+            .iter()
+            .filter_map(|c| {
+                let category = Self::parse_flexible_i64(c.get("category"))?;
+                let category_label = c
+                    .get("category_label")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Other")
+                    .to_string();
+                let issue_types = c
+                    .get("issue_types")
+                    .and_then(|v| v.as_array())
+                    .map(|list| {
+                        list.iter()
+                            .filter_map(|it| {
+                                let issue_type =
+                                    it.get("issue_type").and_then(|v| v.as_str())?.to_string();
+                                let issue_type_label = it
+                                    .get("issue_type_label")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(&issue_type)
+                                    .to_string();
+                                Some(SupportIssueType {
+                                    issue_type,
+                                    issue_type_label,
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(SupportCategory {
+                    category,
+                    category_label,
+                    issue_types,
+                })
+            })
+            .collect())
+    }
+
+    pub async fn upload_user_file(
+        &self,
+        access_token: &str,
+        file_name: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> Result<UploadedSupportFile, String> {
+        const MAX_UPLOAD_BYTES: usize = 20 * 1024 * 1024;
+        if bytes.is_empty() {
+            return Err("Selected file is empty.".to_string());
+        }
+        if bytes.len() > MAX_UPLOAD_BYTES {
+            return Err("Files can be up to 20 MB.".to_string());
+        }
+
+        let safe_name = sanitize_filename(file_name);
+        let size_bytes = bytes.len() as u64;
+        let mime = if content_type.trim().is_empty() {
+            "application/pdf"
+        } else {
+            content_type.trim()
+        };
+
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(safe_name.clone())
+            .mime_str(mime)
+            .map_err(|_| "Invalid file content type.".to_string())?;
+        let form = reqwest::multipart::Form::new().part("upload", part);
+
+        let mut headers = Self::bearer_headers(access_token)?;
+        headers.insert("client-id", HeaderValue::from_static(NEWTON_CLIENT_ID));
+        headers.insert(
+            "client-secret",
+            HeaderValue::from_static(NEWTON_CLIENT_SECRET),
+        );
+        headers.insert(ORIGIN, HeaderValue::from_static(NEWTON_BASE_URL));
+        headers.insert(REFERER, HeaderValue::from_static(NEWTON_BASE_URL));
+
+        let url = format!("{}/api/v1/upload/user_upload/", NEWTON_BASE_URL);
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid upload response".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("File upload failed (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let hash = data
+            .get("hash")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "Upload succeeded without returning a file hash.".to_string())?
+            .to_string();
+
+        let uploaded_name = data
+            .get("name")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&safe_name)
+            .to_string();
+
+        let uploaded_url = data
+            .get("url")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
+
+        Ok(UploadedSupportFile {
+            hash,
+            name: uploaded_name,
+            url: uploaded_url,
+            size_bytes,
+        })
+    }
+
+    pub async fn create_user_request(
+        &self,
+        access_token: &str,
+        payload: CreateSupportRequestPayload,
+    ) -> Result<String, String> {
+        let body = Self::build_create_user_request_body(&payload)?;
+
+        let mut headers = Self::bearer_headers(access_token)?;
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert("client-id", HeaderValue::from_static(NEWTON_CLIENT_ID));
+        headers.insert(
+            "client-secret",
+            HeaderValue::from_static(NEWTON_CLIENT_SECRET),
+        );
+        headers.insert(ORIGIN, HeaderValue::from_static(NEWTON_BASE_URL));
+        headers.insert(REFERER, HeaderValue::from_static(NEWTON_BASE_URL));
+
+        let url = format!("{}/api/v1/user_request/list/", NEWTON_BASE_URL);
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|_| "Invalid request submission response".to_string())?;
+
+        if !status.is_success() {
+            return Err(Self::extract_api_error(
+                &data,
+                format!("Failed to submit request (HTTP {})", status.as_u16()),
+            ));
+        }
+
+        let hash = data
+            .get("hash")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "Something went wrong. Please try again.".to_string())?
+            .to_string();
+
+        Ok(hash)
+    }
+
+    pub async fn post_user_request_comment(
+        &self,
+        access_token: &str,
+        request_hash: &str,
+        comment: &str,
+        upload_hashes: Vec<String>,
+    ) -> Result<SupportRequestComment, String> {
+        if !Self::is_safe_segment(request_hash) {
+            return Err("Invalid request identifier".to_string());
+        }
+
+        let trimmed = comment.trim();
+        if trimmed.is_empty() && upload_hashes.is_empty() {
+            return Err("Please add a comment or attachment.".to_string());
+        }
+
+        let mut headers = Self::bearer_headers(access_token)?;
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert("client-id", HeaderValue::from_static(NEWTON_CLIENT_ID));
+        headers.insert(
+            "client-secret",
+            HeaderValue::from_static(NEWTON_CLIENT_SECRET),
+        );
+        headers.insert(ORIGIN, HeaderValue::from_static(NEWTON_BASE_URL));
+        headers.insert(REFERER, HeaderValue::from_static(NEWTON_BASE_URL));
+
+        let url = format!(
+            "{}/api/v1/user_request/h/{}/comment/",
+            NEWTON_BASE_URL, request_hash
+        );
+        let payload = json!({
+            "comment": trimmed,
+            "upload_hashes": upload_hashes
+        });
+
+        let response = self
+            .http
+            .post(url)
+            .headers(headers)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|_| "Network error".to_string())?;
+
+        let status = response.status();
+        if status.as_u16() == 401 {
+            return Err("UNAUTHORIZED".to_string());
+        }
+
+        let data: serde_json::Value = response
+            .json()
+            .await
+            .unwrap_or_default();
+
+        if !status.is_success() {
+            return Err(Self::format_comment_error(status.as_u16(), &data));
+        }
+
+        Ok(Self::parse_request_comment(&data))
+    }
+
     async fn execute_login(&self, payload: serde_json::Value) -> Result<AuthSession, String> {
         let response = self
             .http
@@ -2653,5 +4735,147 @@ my.newtonschool.co\tFALSE\t/\tTRUE\t2500000000\taccess_token_ns_student_web\t%22
         assert_eq!(kvs[0].name, "RAM");
         assert_eq!(kvs[0].correct_answer.as_deref(), Some("Volatile"));
         assert_eq!(kvs[1].display_text, None);
+    }
+
+    #[test]
+    fn builds_create_request_payloads_for_all_three_types() {
+        use super::NewtonClient;
+        use crate::models::{CreateSupportRequestPayload, SupportRequestContestSelection};
+
+        let attendance_all = CreateSupportRequestPayload {
+            course_hash: "u4fvf1rm9v2e".into(),
+            request_type: 1,
+            reason_type: Some(8),
+            reason_text: "  Biometric issue  ".into(),
+            upload_hashes: vec!["up-1".into()],
+            user_requested_start_date: Some(1790101800000),
+            user_requested_end_date: Some(1790101800000),
+            is_for_all_learning_courses: Some(true),
+            learning_course_hashes: vec!["ignored".into()],
+            contests: vec![],
+            issue_type: None,
+        };
+        let body = NewtonClient::build_create_user_request_body(&attendance_all).unwrap();
+        assert_eq!(body["request_type"], 1);
+        assert_eq!(body["is_for_all_learning_courses"], true);
+        assert_eq!(body["reason_text"], "Biometric issue");
+        assert!(body.get("learning_course_hashes").is_none());
+
+        let attendance_specific = CreateSupportRequestPayload {
+            is_for_all_learning_courses: Some(false),
+            learning_course_hashes: vec!["c1".into(), "c2".into()],
+            ..attendance_all.clone()
+        };
+        let body2 = NewtonClient::build_create_user_request_body(&attendance_specific).unwrap();
+        assert_eq!(body2["learning_course_hashes"], serde_json::json!(["c1", "c2"]));
+
+        let contest = CreateSupportRequestPayload {
+            course_hash: "u4fvf1rm9v2e".into(),
+            request_type: 2,
+            reason_type: Some(5),
+            reason_text: "Sports meet".into(),
+            upload_hashes: vec!["up-2".into()],
+            user_requested_start_date: None,
+            user_requested_end_date: None,
+            is_for_all_learning_courses: None,
+            learning_course_hashes: vec![],
+            contests: vec![SupportRequestContestSelection {
+                contest_type: "assignment".into(),
+                hash: "nvmq9tm8n8rn".into(),
+            }],
+            issue_type: None,
+        };
+        let body3 = NewtonClient::build_create_user_request_body(&contest).unwrap();
+        assert_eq!(body3["request_type"], 2);
+        assert_eq!(body3["contests"][0]["contest_type"], "assignment");
+
+        let support = CreateSupportRequestPayload {
+            course_hash: "u4fvf1rm9v2e".into(),
+            request_type: 4,
+            reason_type: None,
+            reason_text: "Portal glitch on fee page".into(),
+            upload_hashes: vec![],
+            user_requested_start_date: None,
+            user_requested_end_date: None,
+            is_for_all_learning_courses: None,
+            learning_course_hashes: vec![],
+            contests: vec![],
+            issue_type: Some("Issues related to portal glitch".into()),
+        };
+        let body4 = NewtonClient::build_create_user_request_body(&support).unwrap();
+        assert_eq!(body4["request_type"], 4);
+        assert_eq!(body4["issue_type"], "Issues related to portal glitch");
+        assert_eq!(body4["upload_hashes"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn normalizes_request_uploads_and_comment_errors() {
+        use super::NewtonClient;
+        let nested = serde_json::json!({
+            "created_at": 1791577925000_i64,
+            "user_upload": {
+                "hash": "u-1",
+                "name": "proof.pdf",
+                "url": "https://cdn.example.com/proof.pdf"
+            }
+        });
+        let parsed = NewtonClient::normalize_request_upload(&nested).unwrap();
+        assert_eq!(parsed.hash.as_deref(), Some("u-1"));
+        assert_eq!(parsed.name.as_deref(), Some("proof.pdf"));
+        assert_eq!(parsed.url.as_deref(), Some("https://cdn.example.com/proof.pdf"));
+
+        assert_eq!(
+            NewtonClient::format_comment_error(403, &serde_json::json!({})),
+            "You can't comment on this request."
+        );
+        assert_eq!(
+            NewtonClient::format_comment_error(400, &serde_json::json!({ "error_code": "E190" })),
+            "Please add a comment or attachment."
+        );
+        assert_eq!(
+            NewtonClient::format_comment_error(400, &serde_json::json!({ "error_code": "E1282" })),
+            "Request not found."
+        );
+    }
+
+    #[test]
+    fn roundtrips_base64_and_handles_whitespace() {
+        use super::NewtonClient;
+        let sample = "hello tohu\n[1, 2, 3, 4]\n✓";
+        let encoded = NewtonClient::base64_encode(sample.as_bytes());
+        let with_newlines = format!("{}\n{}\n", &encoded[..8], &encoded[8..]);
+        let decoded = NewtonClient::base64_decode_bytes(&with_newlines).expect("valid base64");
+        assert_eq!(String::from_utf8(decoded).unwrap(), sample);
+
+        let demo_stdout = serde_json::json!("WzEsIDIsIDMsIDRdClsxLCAyLCAzLCA0LCAyXQ==\n");
+        assert_eq!(
+            NewtonClient::decode_optional_base64(Some(&demo_stdout)).as_deref(),
+            Some("[1, 2, 3, 4]\n[1, 2, 3, 4, 2]")
+        );
+    }
+
+    #[test]
+    fn composes_judge0_source_with_pre_and_post_code() {
+        use super::NewtonClient;
+        assert_eq!(
+            NewtonClient::compose_judge0_source(Some("  "), "print(1)", Some("")),
+            "print(1)"
+        );
+        assert_eq!(
+            NewtonClient::compose_judge0_source(
+                Some("s = input()"),
+                "print(s)",
+                Some("assert len(s) > 0")
+            ),
+            "s = input()\nprint(s)\nassert len(s) > 0"
+        );
+        assert_eq!(
+            NewtonClient::judge0_status_description(3),
+            "Accepted"
+        );
+        assert_eq!(
+            NewtonClient::judge0_status_description(15),
+            "Memory Limit Exceeded"
+        );
     }
 }
