@@ -26,6 +26,7 @@ import {
   fetchAssessments,
   fetchAssignments,
   fetchContests,
+  fetchSubjectStats,
   openExternalUrl,
   revealFileInFinder,
   type AssessmentItem,
@@ -33,6 +34,7 @@ import {
   type ContestItem,
   type LectureAsset,
   type LectureItem,
+  type SubjectAttendanceStat,
 } from '../services/bridge';
 import {
   buildDisplaySubjects,
@@ -114,36 +116,6 @@ interface AttendanceStats {
   attended: number;
   total: number;
   pct: number | null;
-}
-
-function toTimestampMs(value?: string | number | null): number | null {
-  if (value === undefined || value === null || value === '') return null;
-  if (typeof value === 'number') {
-    return value > 1e12 ? value : value * 1000;
-  }
-  if (/^\d+$/.test(value)) {
-    const num = Number(value);
-    return num > 1e12 ? num : num * 1000;
-  }
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? null : parsed;
-}
-
-function computeAttendanceStats(items: LectureItem[], nowMs: number): AttendanceStats {
-  let attended = 0;
-  let total = 0;
-  for (const lec of items) {
-    const isPresent = lec.attended || lec.attendance_waived;
-    const ts = toTimestampMs(lec.start_timestamp);
-    if (!isPresent && ts !== null && ts > nowMs) continue;
-    total += 1;
-    if (isPresent) attended += 1;
-  }
-  return {
-    attended,
-    total,
-    pct: total > 0 ? (attended / total) * 100 : null,
-  };
 }
 
 interface AttendanceOdometerProps {
@@ -314,8 +286,10 @@ export function AcademicsScreen({
   const [nameFocused, setNameFocused] = useState(false);
 
   const [lectures, setLectures] = useState<LectureItem[] | null>(null);
+  const [subjectStats, setSubjectStats] = useState<Map<string, SubjectAttendanceStat> | null>(null);
   const [assignments, setAssignments] = useState<AssignmentItem[] | null>(null);
   const [loadingLectures, setLoadingLectures] = useState(false);
+  const [loadingStats, setLoadingStats] = useState(false);
   const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [quizFilter, setQuizFilter] = useState<AttemptFilter>('all');
   const [contestFilter, setContestFilter] = useState<AttemptFilter>('all');
@@ -326,6 +300,7 @@ export function AcademicsScreen({
   const [loadingContests, setLoadingContests] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lecturesRetryKey, setLecturesRetryKey] = useState(0);
+  const [statsRetryKey, setStatsRetryKey] = useState(0);
   const [tabRetryKey, setTabRetryKey] = useState(0);
   const [failedAsset, setFailedAsset] = useState<LectureAsset | null>(null);
 
@@ -355,6 +330,7 @@ export function AcademicsScreen({
     setAssetError(null);
     setFailedAsset(null);
     setLectures(null);
+    setSubjectStats(null);
     setAssignments(null);
     setAssessments(null);
     setContests(null);
@@ -462,6 +438,43 @@ export function AcademicsScreen({
       cancelled = true;
     };
   }, [activeBatch, session.access_token, lecturesRetryKey, onSessionExpired]);
+
+  useEffect(() => {
+    if (!activeBatch || activeBatch.subjects.length === 0) {
+      setSubjectStats(new Map());
+      setLoadingStats(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingStats(true);
+
+    const hashes = activeBatch.subjects.map((s) => s.hash);
+    fetchSubjectStats(session.access_token, hashes)
+      .then((list) => {
+        if (cancelled) return;
+        const next = new Map<string, SubjectAttendanceStat>();
+        for (const item of list) {
+          next.set(item.hash, item);
+        }
+        setSubjectStats(next);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (isUnauthorizedError(err)) {
+          onSessionExpired();
+          return;
+        }
+        setError(formatDisplayError(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingStats(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBatch, session.access_token, statsRetryKey, onSessionExpired]);
 
   useEffect(() => {
     if (!activeBatch) return;
@@ -678,23 +691,20 @@ export function AcademicsScreen({
 
   const attendanceBySubjectHash = useMemo(() => {
     const map = new Map<string, AttendanceStats>();
-    if (!lectures) return map;
-    const nowMs = Date.now();
-    const grouped = new Map<string, LectureItem[]>();
-    for (const lec of lectures) {
-      const bucket = grouped.get(lec.course.hash) ?? [];
-      bucket.push(lec);
-      grouped.set(lec.course.hash, bucket);
-    }
-    for (const [hash, items] of grouped) {
-      map.set(hash, computeAttendanceStats(items, nowMs));
+    if (!subjectStats) return map;
+    for (const [hash, stat] of subjectStats) {
+      map.set(hash, {
+        attended: stat.attended,
+        total: stat.held,
+        pct: stat.held > 0 ? (stat.attended / stat.held) * 100 : null,
+      });
     }
     return map;
-  }, [lectures]);
+  }, [subjectStats]);
 
   const attendanceByDisplayId = useMemo(() => {
     const map = new Map<string, AttendanceStats>();
-    if (!lectures) return map;
+    if (!subjectStats) return map;
     for (const item of displaySubjects) {
       let attended = 0;
       let total = 0;
@@ -712,14 +722,14 @@ export function AcademicsScreen({
       });
     }
     return map;
-  }, [lectures, displaySubjects, attendanceBySubjectHash]);
+  }, [subjectStats, displaySubjects, attendanceBySubjectHash]);
 
   const selectedAttendance: AttendanceStats = selectedItem
     ? attendanceByDisplayId.get(selectedItem.id) ?? { attended: 0, total: 0, pct: null }
     : { attended: 0, total: 0, pct: null };
 
   const selectedBreakdown = useMemo(() => {
-    if (!selectedItem || !selectedItem.isCombined || !lectures) return [];
+    if (!selectedItem || !selectedItem.isCombined || !subjectStats) return [];
     return selectedItem.hashes.map((hash) => {
       const member = subjects.find((s) => s.hash === hash);
       const stats = attendanceBySubjectHash.get(hash) ?? {
@@ -733,7 +743,7 @@ export function AcademicsScreen({
         stats,
       };
     });
-  }, [selectedItem, lectures, subjects, attendanceBySubjectHash]);
+  }, [selectedItem, subjectStats, subjects, attendanceBySubjectHash]);
 
   const subjectResources = useMemo(() => {
     return subjectLectures.flatMap((lec) =>
@@ -846,7 +856,7 @@ export function AcademicsScreen({
         >
           {displaySubjects.map((item) => {
             const isSelected = item.id === selectedItem?.id;
-            const itemStats = lectures ? attendanceByDisplayId.get(item.id) : null;
+            const itemStats = subjectStats ? attendanceByDisplayId.get(item.id) : null;
             const defaultIconKey = getDefaultSubjectIconKey(item.name, item.isCombined);
             const hasOverride = item.id in iconOverrides;
             const resolvedIconKey = iconOverrides[item.id] ?? defaultIconKey;
@@ -1013,7 +1023,7 @@ export function AcademicsScreen({
 
               <AttendanceOdometer
                 stats={selectedAttendance}
-                loading={loadingLectures && !lectures}
+                loading={loadingStats && !subjectStats}
                 label={selectedItem.name}
                 isCombined={selectedItem.isCombined}
               />
@@ -1057,12 +1067,14 @@ export function AcademicsScreen({
                 message={error}
                 retrying={
                   loadingLectures ||
+                  loadingStats ||
                   loadingAssignments ||
                   loadingQuizzes ||
                   loadingContests
                 }
                 onRetry={() => {
                   if (lectures === null) setLecturesRetryKey((k) => k + 1);
+                  if (subjectStats === null) setStatsRetryKey((k) => k + 1);
                   setTabRetryKey((k) => k + 1);
                 }}
               />

@@ -99,7 +99,7 @@ function formatMaskedPhone(rawDigits: string): string {
   return `+91 ${padded.slice(0, 5)} ${padded.slice(5, 10)}`;
 }
 
-/* Optional subtle Web Audio chimes (off by default) */
+/* Optional subtle Web Audio chimes (on by default) */
 let sharedAudioCtx: AudioContext | null = null;
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -1498,7 +1498,7 @@ export function LoginScreen({ onAuthenticated, onRequestTheme }: LoginScreenProp
   const [notice, setNotice] = useState<string | null>(null);
   const [celebrating, setCelebrating] = useState(false);
 
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [pulseKey, setPulseKey] = useState(0);
   const [spinCount, setSpinCount] = useState(0);
   const [inputFocused, setInputFocused] = useState(false);
