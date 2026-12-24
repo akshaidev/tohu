@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eraser,
@@ -47,14 +48,112 @@ interface QuizOverlayProps {
   onSessionExpired: () => void;
 }
 
+function getStructuredAnswerMap(q: AssessmentDetailQuestion): Record<string, string> {
+  if (!q.input_answer || typeof q.input_answer !== 'object' || Array.isArray(q.input_answer)) {
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(q.input_answer)) {
+    if (v !== null && v !== undefined && String(v) !== '') {
+      out[k] = String(v);
+    }
+  }
+  return out;
+}
+
+function getResolvedMatchColumns(q: AssessmentDetailQuestion): {
+  leftItems: Array<{ identifier: string; text: string }>;
+  rightItems: Array<{ text: string }>;
+} {
+  const servedLeft = q.match_the_columns?.left_items ?? [];
+  const servedRight = q.match_the_columns?.right_items ?? [];
+  if (servedLeft.length > 0 && servedRight.length > 0) {
+    return { leftItems: servedLeft, rightItems: servedRight };
+  }
+  const mappings = q.key_value_correct_answer_mappings ?? [];
+  if (mappings.length > 0) {
+    const uniqueRight = Array.from(
+      new Set(
+        mappings
+          .map((m) => m.correct_answer ?? '')
+          .filter((v) => v.length > 0)
+      )
+    ).sort();
+    return {
+      leftItems: mappings.map((m) => ({
+        identifier: m.name,
+        text: m.display_text || m.name,
+      })),
+      rightItems: uniqueRight.map((text) => ({ text })),
+    };
+  }
+  return { leftItems: [], rightItems: [] };
+}
+
 function isQuestionAnswered(q: AssessmentDetailQuestion): boolean {
   if (q.question_type === 1) {
     return q.marked_choice !== null && q.marked_choice !== undefined;
   }
   if (q.question_type === 2) {
-    return Boolean((q.input_puzzle_answer ?? q.input_answer ?? '').trim());
+    const raw = q.input_puzzle_answer ?? (typeof q.input_answer === 'string' ? q.input_answer : '');
+    return Boolean(raw.trim());
   }
-  return Boolean(q.marked_choice || (q.input_answer ?? '').trim() || (q.input_puzzle_answer ?? '').trim());
+  if (q.question_type === 3 || q.question_type === 4) {
+    return Object.values(getStructuredAnswerMap(q)).some((v) => v.trim().length > 0);
+  }
+  return false;
+}
+
+function getQuestionReviewResult(q: AssessmentDetailQuestion): {
+  hasKey: boolean;
+  answered: boolean;
+  isCorrect: boolean;
+  isWrong: boolean;
+  correctCount?: number;
+  totalKeyCount?: number;
+} {
+  const answered = isQuestionAnswered(q);
+  if (q.question_type === 1) {
+    const hasKey = q.correct_choice !== null && q.correct_choice !== undefined;
+    const isCorrect = hasKey && q.marked_choice === q.correct_choice;
+    const isWrong = hasKey && answered && !isCorrect;
+    return { hasKey, answered, isCorrect, isWrong };
+  }
+  if (q.question_type === 2) {
+    const expected = q.correct_answer?.trim() ?? '';
+    const hasKey = expected.length > 0;
+    const raw = q.input_puzzle_answer ?? (typeof q.input_answer === 'string' ? q.input_answer : '');
+    const actual = raw.trim();
+    const isCorrect = hasKey && answered && actual === expected;
+    const isWrong = hasKey && answered && !isCorrect;
+    return { hasKey, answered, isCorrect, isWrong };
+  }
+  if (q.question_type === 3 || q.question_type === 4) {
+    const mappings = q.key_value_correct_answer_mappings ?? [];
+    if (mappings.length === 0) {
+      return { hasKey: false, answered, isCorrect: false, isWrong: false };
+    }
+    const userMap = getStructuredAnswerMap(q);
+    let correctCount = 0;
+    for (const m of mappings) {
+      const actual = (userMap[m.name] ?? '').trim();
+      const expected = (m.correct_answer ?? '').trim();
+      if (actual.length > 0 && actual === expected) {
+        correctCount += 1;
+      }
+    }
+    const isCorrect = correctCount === mappings.length;
+    const isWrong = answered && !isCorrect;
+    return {
+      hasKey: true,
+      answered,
+      isCorrect,
+      isWrong,
+      correctCount,
+      totalKeyCount: mappings.length,
+    };
+  }
+  return { hasKey: false, answered, isCorrect: false, isWrong: false };
 }
 
 function formatNumber(val?: number | null): string {
@@ -92,6 +191,7 @@ export function QuizOverlay({
   const [clearingHash, setClearingHash] = useState<string | null>(null);
   const [reviewingHash, setReviewingHash] = useState<string | null>(null);
   const [puzzleDraft, setPuzzleDraft] = useState('');
+  const [blanksDraft, setBlanksDraft] = useState<Record<string, string>>({});
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -158,10 +258,23 @@ export function QuizOverlay({
   useEffect(() => {
     if (!currentQuestion) {
       setPuzzleDraft('');
+      setBlanksDraft({});
       return;
     }
-    setPuzzleDraft(currentQuestion.input_puzzle_answer ?? currentQuestion.input_answer ?? '');
-  }, [currentQuestion?.hash, currentQuestion?.input_puzzle_answer, currentQuestion?.input_answer]);
+    if (currentQuestion.question_type === 2) {
+      const raw =
+        currentQuestion.input_puzzle_answer ??
+        (typeof currentQuestion.input_answer === 'string' ? currentQuestion.input_answer : '');
+      setPuzzleDraft(raw);
+      setBlanksDraft({});
+    } else if (currentQuestion.question_type === 3) {
+      setBlanksDraft(getStructuredAnswerMap(currentQuestion));
+      setPuzzleDraft('');
+    } else {
+      setPuzzleDraft('');
+      setBlanksDraft({});
+    }
+  }, [currentQuestion?.hash, currentQuestion?.question_type, currentQuestion?.input_puzzle_answer, currentQuestion?.input_answer]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -194,11 +307,12 @@ export function QuizOverlay({
     let correct = 0;
     let hasAnswerKey = false;
     for (const q of questions) {
-      if (isQuestionAnswered(q)) answered += 1;
+      const review = getQuestionReviewResult(q);
+      if (review.answered) answered += 1;
       if (q.marked_for_review) flagged += 1;
-      if (q.correct_choice !== null && q.correct_choice !== undefined) {
+      if (review.hasKey) {
         hasAnswerKey = true;
-        if (q.marked_choice === q.correct_choice) correct += 1;
+        if (review.isCorrect) correct += 1;
       }
     }
     return {
@@ -309,18 +423,73 @@ export function QuizOverlay({
     ]
   );
 
-  const handleClearSelection = useCallback(
-    async (question: AssessmentDetailQuestion) => {
+  const handleSaveStructuredAnswer = useCallback(
+    async (question: AssessmentDetailQuestion, nextMap: Record<string, string>) => {
       if (completed || savingQuestionHash || clearingHash) return;
       setActionError(null);
-      setClearingHash(question.hash);
+      const cleaned: Record<string, string> = {};
+      for (const [k, v] of Object.entries(nextMap)) {
+        const val = question.question_type === 3 ? v.trim() : v;
+        if (val !== '') {
+          cleaned[k] = val;
+        }
+      }
+      setSavingQuestionHash(question.hash);
       try {
         await saveAssessmentAnswer(
           session.access_token,
           target.courseHash,
           target.assessmentHash,
           question.hash,
-          '',
+          cleaned,
+          nextClientMarkedAt()
+        );
+        setDetails((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            questions: prev.questions.map((q) =>
+              q.hash === question.hash
+                ? { ...q, input_answer: Object.keys(cleaned).length > 0 ? cleaned : null }
+                : q
+            ),
+          };
+        });
+      } catch (err) {
+        if (isUnauthorizedError(err)) {
+          onSessionExpired();
+          return;
+        }
+        setActionError(formatDisplayError(err));
+      } finally {
+        setSavingQuestionHash(null);
+      }
+    },
+    [
+      completed,
+      savingQuestionHash,
+      clearingHash,
+      session.access_token,
+      target.courseHash,
+      target.assessmentHash,
+      nextClientMarkedAt,
+      onSessionExpired,
+    ]
+  );
+
+  const handleClearSelection = useCallback(
+    async (question: AssessmentDetailQuestion) => {
+      if (completed || savingQuestionHash || clearingHash) return;
+      setActionError(null);
+      setClearingHash(question.hash);
+      const isStructured = question.question_type === 3 || question.question_type === 4;
+      try {
+        await saveAssessmentAnswer(
+          session.access_token,
+          target.courseHash,
+          target.assessmentHash,
+          question.hash,
+          isStructured ? {} : '',
           nextClientMarkedAt()
         );
         setDetails((prev) => {
@@ -340,6 +509,7 @@ export function QuizOverlay({
           };
         });
         setPuzzleDraft('');
+        setBlanksDraft({});
       } catch (err) {
         if (isUnauthorizedError(err)) {
           onSessionExpired();
@@ -451,6 +621,10 @@ export function QuizOverlay({
     details && !completed && (details.is_proctored_exam || details.requires_exam_code)
   );
 
+  const isTauri =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__);
+
   return (
     <motion.div
       className="predict-overlay qz-overlay"
@@ -462,10 +636,13 @@ export function QuizOverlay({
       exit={{ opacity: 0, y: 12 }}
       transition={FLUID_SPRING}
     >
-      <div className="predict-topbar">
+      <div
+        className={`predict-topbar${isTauri ? ' is-tauri' : ''}`}
+        data-tauri-drag-region
+      >
         <div className="predict-topbar-left">
-          <button type="button" className="detail-back pressable" onClick={onClose}>
-            <ArrowLeft size={15} />
+          <button type="button" className="predict-back-btn pressable" onClick={onClose}>
+            <ArrowLeft size={14} />
             <span>{target.backLabel || 'Back'}</span>
           </button>
           <span className="predict-topbar-divider" aria-hidden="true" />
@@ -482,7 +659,7 @@ export function QuizOverlay({
           )}
           <button
             type="button"
-            className="omen-refresh-btn pressable"
+            className="predict-close-btn pressable"
             aria-label="Refresh quiz"
             title="Refresh quiz"
             disabled={loading || submitting}
@@ -492,7 +669,7 @@ export function QuizOverlay({
           </button>
           <button
             type="button"
-            className="omen-refresh-btn pressable"
+            className="predict-close-btn pressable"
             aria-label="Close quiz"
             onClick={onClose}
           >
@@ -611,15 +788,16 @@ export function QuizOverlay({
                 <nav className="qz-palette" aria-label="Question navigator">
                   {questions.map((q, idx) => {
                     const isActive = idx === currentIndex;
-                    const answered = isQuestionAnswered(q);
-                    const hasKey = q.correct_choice !== null && q.correct_choice !== undefined;
-                    const isCorrect = hasKey && q.marked_choice === q.correct_choice;
-                    const isWrong = hasKey && answered && q.marked_choice !== q.correct_choice;
+                    const review = getQuestionReviewResult(q);
 
                     let stateClass = '';
-                    if (completed && hasKey) {
-                      stateClass = isCorrect ? ' is-correct' : isWrong ? ' is-wrong' : '';
-                    } else if (answered) {
+                    if (completed && review.hasKey) {
+                      stateClass = review.isCorrect
+                        ? ' is-correct'
+                        : review.isWrong
+                          ? ' is-wrong'
+                          : '';
+                    } else if (!completed && review.answered) {
                       stateClass = ' is-answered';
                     }
 
@@ -629,7 +807,7 @@ export function QuizOverlay({
                         type="button"
                         className={`qz-palette-btn${stateClass}${q.marked_for_review ? ' is-flagged' : ''}${isActive ? ' is-active' : ''}`}
                         aria-current={isActive ? 'true' : undefined}
-                        aria-label={`Question ${idx + 1}${answered ? ', answered' : ''}${q.marked_for_review ? ', marked for review' : ''}`}
+                        aria-label={`Question ${idx + 1}${review.answered ? ', answered' : ''}${q.marked_for_review ? ', marked for review' : ''}${completed && review.hasKey ? (review.isCorrect ? ', correct' : review.isWrong ? ', incorrect' : ', unattempted') : ''}`}
                         onClick={() => setCurrentIndex(idx)}
                       >
                         <span>{idx + 1}</span>
@@ -699,7 +877,7 @@ export function QuizOverlay({
                     </div>
 
                     <div className="qz-question-body">
-                      {currentQuestion.question_text && (
+                      {currentQuestion.question_type !== 3 && currentQuestion.question_text && (
                         <SafeRichText
                           html={currentQuestion.question_text}
                           className="qz-question-text"
@@ -773,22 +951,66 @@ export function QuizOverlay({
                       </div>
                     )}
 
-                    {currentQuestion.question_type === 2 && (
-                      <div className="qz-input-wrap">
-                        <input
-                          type="text"
-                          className="qz-text-input"
-                          placeholder="Enter your answer…"
-                          value={puzzleDraft}
-                          disabled={completed || isBusySaving}
-                          onChange={(e) => setPuzzleDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !completed && !isBusySaving) {
-                              handleSavePuzzleAnswer(currentQuestion, puzzleDraft);
-                            }
-                          }}
-                        />
-                        {!completed && (
+                    {currentQuestion.question_type === 2 && (() => {
+                      const review = getQuestionReviewResult(currentQuestion);
+                      const submittedValue = (
+                        currentQuestion.input_puzzle_answer ??
+                        (typeof currentQuestion.input_answer === 'string'
+                          ? currentQuestion.input_answer
+                          : '')
+                      ).trim();
+
+                      if (completed) {
+                        return (
+                          <div className="qz-puzzle-review">
+                            <div
+                              className={`qz-puzzle-answer-box${
+                                review.hasKey
+                                  ? review.isCorrect
+                                    ? ' is-correct'
+                                    : review.isWrong
+                                      ? ' is-wrong'
+                                      : ''
+                                  : ''
+                              }`}
+                            >
+                              <span className="qz-option-badge" aria-hidden="true">
+                                {review.hasKey && review.isCorrect ? (
+                                  <Check size={14} strokeWidth={2.5} />
+                                ) : review.hasKey && review.isWrong ? (
+                                  <X size={14} strokeWidth={2.5} />
+                                ) : (
+                                  '—'
+                                )}
+                              </span>
+                              <span className="qz-puzzle-answer-value">
+                                {submittedValue || 'No answer submitted'}
+                              </span>
+                            </div>
+                            {currentQuestion.correct_answer && (
+                              <p className="qz-answer-key">
+                                Correct answer: <strong>{currentQuestion.correct_answer}</strong>
+                              </p>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="qz-input-wrap">
+                          <input
+                            type="text"
+                            className="qz-text-input"
+                            placeholder="Enter your answer…"
+                            value={puzzleDraft}
+                            disabled={isBusySaving}
+                            onChange={(e) => setPuzzleDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !isBusySaving) {
+                                handleSavePuzzleAnswer(currentQuestion, puzzleDraft);
+                              }
+                            }}
+                          />
                           <button
                             type="button"
                             disabled={isBusySaving}
@@ -804,16 +1026,253 @@ export function QuizOverlay({
                               <span>Save Answer</span>
                             )}
                           </button>
-                        )}
-                        {completed && currentQuestion.correct_answer && (
-                          <p className="qz-answer-key">
-                            Correct answer: <strong>{currentQuestion.correct_answer}</strong>
-                          </p>
-                        )}
-                      </div>
-                    )}
+                        </div>
+                      );
+                    })()}
 
-                    {currentQuestion.question_type !== 1 && currentQuestion.question_type !== 2 && (
+                    {currentQuestion.question_type === 3 && (() => {
+                      const userMap = getStructuredAnswerMap(currentQuestion);
+                      const mappings = currentQuestion.key_value_correct_answer_mappings ?? [];
+                      const expectedByName: Record<string, string> = {};
+                      for (const m of mappings) {
+                        if (m.correct_answer !== null && m.correct_answer !== undefined) {
+                          expectedByName[m.name] = m.correct_answer;
+                        }
+                      }
+                      const hasKey = mappings.length > 0;
+                      const wrongMappings = mappings.filter((m) => {
+                        const actual = (userMap[m.name] ?? '').trim();
+                        const expected = (m.correct_answer ?? '').trim();
+                        return !actual || actual !== expected;
+                      });
+
+                      return (
+                        <div className="qz-blanks-wrap">
+                          <SafeRichText
+                            html={currentQuestion.question_text}
+                            className="qz-question-text qz-blanks-sentence"
+                            renderBlank={(name, blankKey) => {
+                              if (completed) {
+                                const actual = (userMap[name] ?? '').trim();
+                                const expected = expectedByName[name]?.trim();
+                                const isRight = Boolean(hasKey && actual && expected !== undefined && actual === expected);
+                                const isWrong = Boolean(hasKey && (!actual || actual !== expected));
+                                return (
+                                  <span
+                                    key={blankKey}
+                                    className={`qz-blank-pill${isRight ? ' is-correct' : isWrong ? ' is-wrong' : ''}`}
+                                  >
+                                    {isRight ? (
+                                      <Check size={12} strokeWidth={2.6} />
+                                    ) : isWrong ? (
+                                      <X size={12} strokeWidth={2.6} />
+                                    ) : null}
+                                    <span>{actual || '—'}</span>
+                                  </span>
+                                );
+                              }
+
+                              return (
+                                <input
+                                  key={blankKey}
+                                  type="text"
+                                  className="qz-blank-input"
+                                  placeholder={name}
+                                  aria-label={`Blank ${name}`}
+                                  value={blanksDraft[name] ?? ''}
+                                  disabled={isBusySaving}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setBlanksDraft((prev) => ({ ...prev, [name]: val }));
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !isBusySaving) {
+                                      handleSaveStructuredAnswer(currentQuestion, blanksDraft);
+                                    }
+                                  }}
+                                />
+                              );
+                            }}
+                          />
+
+                          {!completed && (
+                            <div className="qz-blanks-actions">
+                              <button
+                                type="button"
+                                disabled={isBusySaving}
+                                className="aq-attempt-btn is-primary pressable"
+                                onClick={() =>
+                                  handleSaveStructuredAnswer(currentQuestion, blanksDraft)
+                                }
+                              >
+                                {savingQuestionHash === currentQuestion.hash ? (
+                                  <>
+                                    <Loader2 size={13} className="spin" />
+                                    <span>Saving…</span>
+                                  </>
+                                ) : (
+                                  <span>Save Answer</span>
+                                )}
+                              </button>
+                            </div>
+                          )}
+
+                          {completed && hasKey && wrongMappings.length > 0 && (
+                            <div className="qz-key-box">
+                              <span className="aq-detail-label">
+                                {wrongMappings.length === 1 ? 'Correct answer' : 'Correct answers'}
+                              </span>
+                              <div className="qz-key-list">
+                                {wrongMappings.map((m) => (
+                                  <div key={m.name} className="qz-key-row">
+                                    <span className="qz-key-name">{m.display_text || m.name}</span>
+                                    <strong className="qz-key-val">{m.correct_answer ?? '—'}</strong>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {currentQuestion.question_type === 4 && (() => {
+                      const { leftItems, rightItems } = getResolvedMatchColumns(currentQuestion);
+                      const userPairs = getStructuredAnswerMap(currentQuestion);
+                      const mappings = currentQuestion.key_value_correct_answer_mappings ?? [];
+                      const expectedById: Record<string, string> = {};
+                      for (const m of mappings) {
+                        if (m.correct_answer !== null && m.correct_answer !== undefined) {
+                          expectedById[m.name] = m.correct_answer;
+                        }
+                      }
+                      const hasKey = mappings.length > 0;
+
+                      if (leftItems.length === 0 || rightItems.length === 0) {
+                        return (
+                          <div className="qz-unsupported">
+                            <p>Could not load match options for this question.</p>
+                            <button
+                              type="button"
+                              className="aq-fallback-btn pressable"
+                              onClick={() =>
+                                openQuizWindow(target.courseHash, target.assessmentHash, title).catch(
+                                  () => {}
+                                )
+                              }
+                            >
+                              <ExternalLink size={13} />
+                              <span>Open on Newton</span>
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="qz-match-wrap">
+                          <div className="qz-match-bank">
+                            <span className="aq-detail-label">Options</span>
+                            <div className="qz-match-chips">
+                              {rightItems.map((r, idx) => (
+                                <span key={`${idx}-${r.text}`} className="qz-match-chip">
+                                  {r.text}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="qz-match-rows">
+                            {leftItems.map((left, idx) => {
+                              const selected = userPairs[left.identifier] ?? '';
+                              const expected = expectedById[left.identifier];
+                              const isRight = Boolean(
+                                completed && hasKey && selected && expected !== undefined && selected === expected
+                              );
+                              const isWrong = Boolean(
+                                completed && hasKey && (!selected || selected !== expected)
+                              );
+
+                              return (
+                                <div
+                                  key={left.identifier}
+                                  className={`qz-match-row${isRight ? ' is-correct' : isWrong ? ' is-wrong' : ''}`}
+                                >
+                                  <span className="qz-match-index" aria-hidden="true">
+                                    {isRight ? (
+                                      <Check size={13} strokeWidth={2.6} />
+                                    ) : isWrong ? (
+                                      <X size={13} strokeWidth={2.6} />
+                                    ) : (
+                                      idx + 1
+                                    )}
+                                  </span>
+
+                                  <span className="qz-match-left">{left.text}</span>
+
+                                  <div className="qz-match-right">
+                                    {completed ? (
+                                      <div className="qz-match-review-val">
+                                        <span className={selected ? 'qz-match-picked' : 'qz-match-empty'}>
+                                          {selected || 'No match selected'}
+                                        </span>
+                                        {isWrong && expected && (
+                                          <span className="qz-match-expected">
+                                            Correct: <strong>{expected}</strong>
+                                          </span>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <div className="qz-match-select-wrap">
+                                        <select
+                                          className="qz-match-select"
+                                          aria-label={`Match for ${left.text}`}
+                                          value={selected}
+                                          disabled={isBusySaving}
+                                          onChange={(e) => {
+                                            const nextVal = e.target.value;
+                                            const nextPairs = { ...userPairs };
+                                            if (nextVal) {
+                                              nextPairs[left.identifier] = nextVal;
+                                            } else {
+                                              delete nextPairs[left.identifier];
+                                            }
+                                            handleSaveStructuredAnswer(currentQuestion, nextPairs);
+                                          }}
+                                        >
+                                          <option value="">Select match…</option>
+                                          {rightItems.map((r, rIdx) => (
+                                            <option key={`${rIdx}-${r.text}`} value={r.text}>
+                                              {r.text}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <ChevronDown size={14} className="qz-match-chevron" aria-hidden="true" />
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {completed && hasKey && (
+                            <div className="qz-key-box">
+                              <span className="aq-detail-label">Correct pairs</span>
+                              <div className="qz-key-list">
+                                {mappings.map((m) => (
+                                  <div key={m.name} className="qz-key-row">
+                                    <span className="qz-key-name">{m.display_text || m.name}</span>
+                                    <strong className="qz-key-val">{m.correct_answer ?? '—'}</strong>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {currentQuestion.question_type < 1 || currentQuestion.question_type > 4 ? (
                       <div className="qz-unsupported">
                         <p>
                           This question format is not yet editable inside Tohu. You can complete it
@@ -832,7 +1291,7 @@ export function QuizOverlay({
                           <span>Open on Newton</span>
                         </button>
                       </div>
-                    )}
+                    ) : null}
 
                     {completed && currentQuestion.correct_choice_explanation && (
                       <div className="qz-explanation">
@@ -841,37 +1300,105 @@ export function QuizOverlay({
                       </div>
                     )}
 
-                    {completed &&
-                      currentQuestion.question_type === 1 &&
-                      currentQuestion.correct_choice !== null &&
-                      currentQuestion.correct_choice !== undefined && (
-                        <div
-                          className={`qz-verdict${currentQuestion.marked_choice === currentQuestion.correct_choice ? ' is-correct' : ' is-wrong'}`}
-                        >
-                          {currentQuestion.marked_choice === currentQuestion.correct_choice ? (
-                            <>
-                              <CheckCircle2 size={15} />
-                              <span>Correct answer selected</span>
-                            </>
-                          ) : currentQuestion.marked_choice ? (
-                            <>
-                              <XCircle size={15} />
-                              <span>
-                                Incorrect · Correct choice is{' '}
-                                {String.fromCharCode(64 + currentQuestion.correct_choice)}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <XCircle size={15} />
-                              <span>
-                                Not attempted · Correct choice is{' '}
-                                {String.fromCharCode(64 + currentQuestion.correct_choice)}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      )}
+                    {completed && (() => {
+                      const review = getQuestionReviewResult(currentQuestion);
+                      if (!review.hasKey) return null;
+
+                      if (currentQuestion.question_type === 1 && currentQuestion.correct_choice) {
+                        return (
+                          <div
+                            className={`qz-verdict${review.isCorrect ? ' is-correct' : ' is-wrong'}`}
+                          >
+                            {review.isCorrect ? (
+                              <>
+                                <CheckCircle2 size={15} />
+                                <span>Correct answer selected</span>
+                              </>
+                            ) : review.answered ? (
+                              <>
+                                <XCircle size={15} />
+                                <span>
+                                  Incorrect · Correct choice is{' '}
+                                  {String.fromCharCode(64 + currentQuestion.correct_choice)}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle size={15} />
+                                <span>
+                                  Not attempted · Correct choice is{' '}
+                                  {String.fromCharCode(64 + currentQuestion.correct_choice)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      if (currentQuestion.question_type === 2 && currentQuestion.correct_answer) {
+                        return (
+                          <div
+                            className={`qz-verdict${review.isCorrect ? ' is-correct' : ' is-wrong'}`}
+                          >
+                            {review.isCorrect ? (
+                              <>
+                                <CheckCircle2 size={15} />
+                                <span>Correct answer</span>
+                              </>
+                            ) : review.answered ? (
+                              <>
+                                <XCircle size={15} />
+                                <span>
+                                  Incorrect · Correct answer is {currentQuestion.correct_answer}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle size={15} />
+                                <span>
+                                  Not attempted · Correct answer is {currentQuestion.correct_answer}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      if (currentQuestion.question_type === 3 || currentQuestion.question_type === 4) {
+                        const noun = currentQuestion.question_type === 4 ? 'pairs matched' : 'blanks correct';
+                        return (
+                          <div
+                            className={`qz-verdict${review.isCorrect ? ' is-correct' : ' is-wrong'}`}
+                          >
+                            {review.isCorrect ? (
+                              <>
+                                <CheckCircle2 size={15} />
+                                <span>
+                                  {currentQuestion.question_type === 4
+                                    ? 'All pairs matched correctly'
+                                    : 'Correct answer'}
+                                </span>
+                              </>
+                            ) : review.answered ? (
+                              <>
+                                <XCircle size={15} />
+                                <span>
+                                  Incorrect · {review.correctCount ?? 0}/{review.totalKeyCount ?? 0}{' '}
+                                  {noun}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle size={15} />
+                                <span>Not attempted</span>
+                              </>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      return null;
+                    })()}
                   </motion.section>
                 </AnimatePresence>
               </>

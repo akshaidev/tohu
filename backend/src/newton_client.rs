@@ -19,8 +19,9 @@ use crate::config::{
 use crate::models::{
     AcademicMetric, AssessmentDetailQuestion, AssessmentDetailResponse, AssessmentItem,
     AssessmentQuestionChoice, AssignmentDetailQuestion, AssignmentDetailResponse, AssignmentItem,
-    AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch, LeaderboardEntry,
-    LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording, NewtonLoginResponse,
+    AuthSession, BatchPerformanceMetrics, ContestItem, DegreeBatch, KeyValueAnswerMapping,
+    LeaderboardEntry, LeaderboardPage, LectureItem, LectureSlotItem, LectureVideoRecording,
+    MatchColumnLeftItem, MatchColumnRightItem, MatchTheColumnsData, NewtonLoginResponse,
     NewtonMeResponse, NewtonMessageResponse, ResolvedPlayground, SheetTimetablePayload,
     SubjectAttendanceStat, SubjectStub,
 };
@@ -1179,6 +1180,102 @@ impl NewtonClient {
         }
     }
 
+    fn extract_correct_answer(mcq: &serde_json::Value) -> Option<String> {
+        mcq.get("correct_puzzle_answer")
+            .or_else(|| mcq.get("correct_answer"))
+            .or_else(|| mcq.get("puzzle_answer"))
+            .and_then(|v| match v {
+                serde_json::Value::String(s) => {
+                    let t = s.trim();
+                    if t.is_empty() {
+                        None
+                    } else {
+                        Some(t.to_string())
+                    }
+                }
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+    }
+
+    fn parse_match_the_columns(mcq: &serde_json::Value) -> Option<MatchTheColumnsData> {
+        let raw = mcq.get("match_the_columns")?;
+        if raw.is_null() {
+            return None;
+        }
+        let left_items: Vec<MatchColumnLeftItem> = raw
+            .get("left_items")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let identifier = item.get("identifier").and_then(|v| v.as_str())?;
+                        let text = item
+                            .get("text")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(identifier);
+                        Some(MatchColumnLeftItem {
+                            identifier: identifier.to_string(),
+                            text: text.to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let right_items: Vec<MatchColumnRightItem> = raw
+            .get("right_items")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let text = item.get("text").and_then(|v| v.as_str())?;
+                        Some(MatchColumnRightItem {
+                            text: text.to_string(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if left_items.is_empty() || right_items.is_empty() {
+            None
+        } else {
+            Some(MatchTheColumnsData {
+                left_items,
+                right_items,
+            })
+        }
+    }
+
+    fn parse_key_value_mappings(mcq: &serde_json::Value) -> Vec<KeyValueAnswerMapping> {
+        mcq.get("key_value_correct_answer_mappings")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let name = item.get("name").and_then(|v| v.as_str())?;
+                        let display_text = item
+                            .get("display_text")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(ToOwned::to_owned);
+                        let correct_answer = item.get("correct_answer").and_then(|v| match v {
+                            serde_json::Value::String(s) => Some(s.to_string()),
+                            serde_json::Value::Number(n) => Some(n.to_string()),
+                            _ => None,
+                        });
+                        Some(KeyValueAnswerMapping {
+                            name: name.to_string(),
+                            display_text,
+                            correct_answer,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub async fn fetch_assessment_details(
         &self,
         access_token: &str,
@@ -1254,17 +1351,7 @@ impl NewtonClient {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(ToOwned::to_owned);
-                let correct_answer = mcq
-                    .get("correct_answer")
-                    .or_else(|| mcq.get("puzzle_answer"))
-                    .and_then(|v| match v {
-                        serde_json::Value::String(s) => {
-                            let t = s.trim();
-                            if t.is_empty() { None } else { Some(t.to_string()) }
-                        }
-                        serde_json::Value::Number(n) => Some(n.to_string()),
-                        _ => None,
-                    });
+                let correct_answer = Self::extract_correct_answer(mcq);
 
                 let earnable_points = match item.get("earnable_points") {
                     Some(serde_json::Value::Object(obj)) => {
@@ -1273,6 +1360,13 @@ impl NewtonClient {
                     Some(other) => Self::parse_flexible_f64(Some(other)),
                     None => None,
                 };
+
+                let input_answer = item
+                    .get("input_answer")
+                    .cloned()
+                    .filter(|v| !v.is_null());
+                let match_the_columns = Self::parse_match_the_columns(mcq);
+                let key_value_correct_answer_mappings = Self::parse_key_value_mappings(mcq);
 
                 questions.push(AssessmentDetailQuestion {
                     hash: q_hash.to_string(),
@@ -1285,10 +1379,7 @@ impl NewtonClient {
                     question_thumbnail,
                     choices,
                     marked_choice,
-                    input_answer: item
-                        .get("input_answer")
-                        .and_then(|v| v.as_str())
-                        .map(ToOwned::to_owned),
+                    input_answer,
                     input_puzzle_answer: item
                         .get("input_puzzle_answer")
                         .and_then(|v| v.as_str())
@@ -1302,6 +1393,8 @@ impl NewtonClient {
                     correct_choice,
                     correct_choice_explanation,
                     correct_answer,
+                    match_the_columns,
+                    key_value_correct_answer_mappings,
                 });
             }
         }
@@ -1375,7 +1468,7 @@ impl NewtonClient {
         course_hash: &str,
         assessment_hash: &str,
         question_hash: &str,
-        value: &str,
+        value: serde_json::Value,
         client_marked_at: i64,
     ) -> Result<(), String> {
         if !Self::is_safe_segment(course_hash)
@@ -2522,5 +2615,43 @@ my.newtonschool.co\tFALSE\t/\tTRUE\t2500000000\taccess_token_ns_student_web\t%22
         use super::NewtonClient;
         assert_eq!(NewtonClient::marked_for_review_wire_value(true), "1");
         assert_eq!(NewtonClient::marked_for_review_wire_value(false), "0");
+    }
+
+    #[test]
+    fn extracts_correct_puzzle_answer_field() {
+        use super::NewtonClient;
+        let mcq = serde_json::json!({
+            "correct_puzzle_answer": "116"
+        });
+        assert_eq!(NewtonClient::extract_correct_answer(&mcq).as_deref(), Some("116"));
+    }
+
+    #[test]
+    fn parses_match_columns_and_key_value_mappings() {
+        use super::NewtonClient;
+        let mcq = serde_json::json!({
+            "match_the_columns": {
+                "left_items": [
+                    { "identifier": "RAM", "text": "Random Access Memory" },
+                    { "identifier": "SSD", "text": "Solid-state drive" }
+                ],
+                "right_items": [
+                    { "text": "Volatile" },
+                    { "text": "Non-volatile" }
+                ]
+            },
+            "key_value_correct_answer_mappings": [
+                { "name": "RAM", "display_text": "Random Access Memory", "correct_answer": "Volatile" },
+                { "name": "SSD", "display_text": null, "correct_answer": "Non-volatile" }
+            ]
+        });
+        let mtc = NewtonClient::parse_match_the_columns(&mcq).expect("match data");
+        assert_eq!(mtc.left_items.len(), 2);
+        assert_eq!(mtc.right_items.len(), 2);
+        let kvs = NewtonClient::parse_key_value_mappings(&mcq);
+        assert_eq!(kvs.len(), 2);
+        assert_eq!(kvs[0].name, "RAM");
+        assert_eq!(kvs[0].correct_answer.as_deref(), Some("Volatile"));
+        assert_eq!(kvs[1].display_text, None);
     }
 }

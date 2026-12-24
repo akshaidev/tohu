@@ -288,7 +288,7 @@ pub async fn save_assessment_answer(
     course_hash: String,
     assessment_hash: String,
     question_hash: String,
-    value: String,
+    value: serde_json::Value,
     client_marked_at: i64,
 ) -> Result<(), String> {
     client
@@ -297,7 +297,7 @@ pub async fn save_assessment_answer(
             &course_hash,
             &assessment_hash,
             &question_hash,
-            &value,
+            value,
             client_marked_at,
         )
         .await

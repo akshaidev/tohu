@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -1902,56 +1903,62 @@ export function AcademicsScreen({
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {selectedAssignment && (
-          <AssignmentQuestionsOverlay
-            session={session}
-            target={selectedAssignment}
-            onClose={() => setSelectedAssignment(null)}
-            onSessionExpired={onSessionExpired}
-          />
-        )}
-      </AnimatePresence>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <AnimatePresence>
+              {selectedAssignment && (
+                <AssignmentQuestionsOverlay
+                  session={session}
+                  target={selectedAssignment}
+                  onClose={() => setSelectedAssignment(null)}
+                  onSessionExpired={onSessionExpired}
+                />
+              )}
+            </AnimatePresence>
 
-      <AnimatePresence>
-        {selectedQuiz && (
-          <QuizOverlay
-            session={session}
-            target={selectedQuiz}
-            onClose={() => setSelectedQuiz(null)}
-            onSubmitted={(result) => {
-              setAssessments((prev) =>
-                prev
-                  ? prev.map((item) =>
-                      item.hash === result.hash
-                        ? {
-                            ...item,
-                            course_user_assessment_mapping: {
-                              ...item.course_user_assessment_mapping,
-                              completed: true,
-                              total_question_count:
-                                item.course_user_assessment_mapping?.total_question_count ??
-                                result.total_questions,
-                            },
-                          }
-                        : item
-                    )
-                  : prev
-              );
-              setContests((prev) =>
-                prev
-                  ? prev.map((item) =>
-                      item.kind === 'quiz' && item.hash === result.hash
-                        ? { ...item, attempted: true }
-                        : item
-                    )
-                  : prev
-              );
-            }}
-            onSessionExpired={onSessionExpired}
-          />
+            <AnimatePresence>
+              {selectedQuiz && (
+                <QuizOverlay
+                  session={session}
+                  target={selectedQuiz}
+                  onClose={() => setSelectedQuiz(null)}
+                  onSubmitted={(result) => {
+                    setAssessments((prev) =>
+                      prev
+                        ? prev.map((item) =>
+                            item.hash === result.hash
+                              ? {
+                                  ...item,
+                                  course_user_assessment_mapping: {
+                                    ...item.course_user_assessment_mapping,
+                                    completed: true,
+                                    total_question_count:
+                                      item.course_user_assessment_mapping?.total_question_count ??
+                                      result.total_questions,
+                                  },
+                                }
+                              : item
+                          )
+                        : prev
+                    );
+                    setContests((prev) =>
+                      prev
+                        ? prev.map((item) =>
+                            item.kind === 'quiz' && item.hash === result.hash
+                              ? { ...item, attempted: true }
+                              : item
+                          )
+                        : prev
+                    );
+                  }}
+                  onSessionExpired={onSessionExpired}
+                />
+              )}
+            </AnimatePresence>
+          </>,
+          document.body
         )}
-      </AnimatePresence>
     </main>
   );
 }

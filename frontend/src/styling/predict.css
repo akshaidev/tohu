@@ -124,6 +124,17 @@ html[data-theme='moonlit'] .predict-overlay {
   flex-shrink: 0;
 }
 
+.predict-topbar.is-tauri {
+  padding-left: 84px;
+}
+
+.predict-topbar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--pr-border);
+  flex-shrink: 0;
+}
+
 .predict-topbar-left,
 .predict-topbar-right {
   display: flex;
@@ -210,10 +221,15 @@ html[data-theme='moonlit'] .predict-overlay {
   transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
-.predict-close-btn:hover {
+.predict-close-btn:hover:not(:disabled) {
   color: var(--pr-ink);
   background: var(--pr-accent-soft);
   border-color: var(--pr-accent-line);
+}
+
+.predict-close-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 /* Scrollable Canvas */

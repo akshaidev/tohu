@@ -240,6 +240,30 @@ pub struct AssessmentQuestionChoice {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchColumnLeftItem {
+    pub identifier: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchColumnRightItem {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchTheColumnsData {
+    pub left_items: Vec<MatchColumnLeftItem>,
+    pub right_items: Vec<MatchColumnRightItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeyValueAnswerMapping {
+    pub name: String,
+    pub display_text: Option<String>,
+    pub correct_answer: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssessmentDetailQuestion {
     pub hash: String,
     pub question_hash: Option<String>,
@@ -248,7 +272,7 @@ pub struct AssessmentDetailQuestion {
     pub question_thumbnail: Option<String>,
     pub choices: Vec<AssessmentQuestionChoice>,
     pub marked_choice: Option<i64>,
-    pub input_answer: Option<String>,
+    pub input_answer: Option<serde_json::Value>,
     pub input_puzzle_answer: Option<String>,
     pub marked_for_review: bool,
     pub total_marks: Option<f64>,
@@ -256,6 +280,8 @@ pub struct AssessmentDetailQuestion {
     pub correct_choice: Option<i64>,
     pub correct_choice_explanation: Option<String>,
     pub correct_answer: Option<String>,
+    pub match_the_columns: Option<MatchTheColumnsData>,
+    pub key_value_correct_answer_mappings: Vec<KeyValueAnswerMapping>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

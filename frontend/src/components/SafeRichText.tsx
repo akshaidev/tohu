@@ -53,9 +53,40 @@ const BLOCK_TAGS = new Set([
 ]);
 const DROP_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'svg', 'noscript']);
 
-function renderSafeNode(node: ChildNode, key: string): ReactNode {
+function renderTextWithBlanks(
+  rawText: string,
+  key: string,
+  renderBlank: (name: string, blankKey: string) => ReactNode
+): ReactNode {
+  const cleaned = rawText.replace(/\u00a0/g, ' ');
+  if (!cleaned) return null;
+  const parts = cleaned.split(/(\[\[[^\]]+\]\])/g);
+  if (parts.length === 1) return <Fragment key={key}>{cleaned}</Fragment>;
+  return (
+    <Fragment key={key}>
+      {parts.map((part, idx) => {
+        const match = part.match(/^\[\[([^\]]+)\]\]$/);
+        if (match) {
+          const name = match[1].trim();
+          return name ? renderBlank(name, `${key}-b-${idx}`) : null;
+        }
+        return part ? <Fragment key={`${key}-t-${idx}`}>{part}</Fragment> : null;
+      })}
+    </Fragment>
+  );
+}
+
+function renderSafeNode(
+  node: ChildNode,
+  key: string,
+  renderBlank?: (name: string, blankKey: string) => ReactNode
+): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) {
-    const text = (node.textContent ?? '').replace(/\u00a0/g, ' ');
+    const raw = node.textContent ?? '';
+    if (renderBlank) {
+      return renderTextWithBlanks(raw, key, renderBlank);
+    }
+    const text = raw.replace(/\u00a0/g, ' ');
     return text ? <Fragment key={key}>{text}</Fragment> : null;
   }
 
@@ -90,7 +121,7 @@ function renderSafeNode(node: ChildNode, key: string): ReactNode {
   }
 
   const children = Array.from(el.childNodes).map((child, idx) =>
-    renderSafeNode(child, `${key}-${idx}`)
+    renderSafeNode(child, `${key}-${idx}`, renderBlank)
   );
 
   if (tag === 'strong' || tag === 'b') return <strong key={key}>{children}</strong>;
@@ -110,12 +141,20 @@ function renderSafeNode(node: ChildNode, key: string): ReactNode {
   return <Fragment key={key}>{children}</Fragment>;
 }
 
-export function SafeRichText({ html, className }: { html: string; className?: string }) {
+export function SafeRichText({
+  html,
+  className,
+  renderBlank,
+}: {
+  html: string;
+  className?: string;
+  renderBlank?: (name: string, blankKey: string) => ReactNode;
+}) {
   const content = useMemo(() => {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const nodes = Array.from(doc.body.childNodes);
-    return nodes.map((node, idx) => renderSafeNode(node, `n-${idx}`));
-  }, [html]);
+    return nodes.map((node, idx) => renderSafeNode(node, `n-${idx}`, renderBlank));
+  }, [html, renderBlank]);
 
   return <div className={className ? `aq-rich-text ${className}` : 'aq-rich-text'}>{content}</div>;
 }

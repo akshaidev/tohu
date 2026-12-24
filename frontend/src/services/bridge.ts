@@ -298,6 +298,26 @@ export interface AssessmentQuestionChoice {
   image?: string | null;
 }
 
+export interface MatchColumnLeftItem {
+  identifier: string;
+  text: string;
+}
+
+export interface MatchColumnRightItem {
+  text: string;
+}
+
+export interface MatchTheColumnsData {
+  left_items: MatchColumnLeftItem[];
+  right_items: MatchColumnRightItem[];
+}
+
+export interface KeyValueAnswerMapping {
+  name: string;
+  display_text?: string | null;
+  correct_answer?: string | null;
+}
+
 export interface AssessmentDetailQuestion {
   hash: string;
   question_hash?: string | null;
@@ -306,7 +326,7 @@ export interface AssessmentDetailQuestion {
   question_thumbnail?: string | null;
   choices: AssessmentQuestionChoice[];
   marked_choice?: number | null;
-  input_answer?: string | null;
+  input_answer?: string | Record<string, string> | null;
   input_puzzle_answer?: string | null;
   marked_for_review: boolean;
   total_marks?: number | null;
@@ -314,6 +334,8 @@ export interface AssessmentDetailQuestion {
   correct_choice?: number | null;
   correct_choice_explanation?: string | null;
   correct_answer?: string | null;
+  match_the_columns?: MatchTheColumnsData | null;
+  key_value_correct_answer_mappings: KeyValueAnswerMapping[];
 }
 
 export interface AssessmentDetailResponse {
@@ -410,7 +432,7 @@ export function saveAssessmentAnswer(
   courseHash: string,
   assessmentHash: string,
   questionHash: string,
-  value: string,
+  value: string | Record<string, string>,
   clientMarkedAt: number
 ): Promise<void> {
   return invoke<void>('save_assessment_answer', {

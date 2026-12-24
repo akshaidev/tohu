@@ -231,6 +231,9 @@ export function AssignmentQuestionsOverlay({
 
   const totalPoints = questions.reduce((sum, q) => sum + (q.earnable_points ?? 0), 0);
   const earnedPoints = questions.reduce((sum, q) => sum + (q.earned_points ?? 0), 0);
+  const isTauri =
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__);
 
   return (
     <motion.div
@@ -243,14 +246,17 @@ export function AssignmentQuestionsOverlay({
       exit={{ opacity: 0, y: 12 }}
       transition={FLUID_SPRING}
     >
-      <div className="predict-topbar aq-topbar">
+      <div
+        className={`predict-topbar aq-topbar${isTauri ? ' is-tauri' : ''}`}
+        data-tauri-drag-region
+      >
         <div className="predict-topbar-left">
           <button
             type="button"
-            className="detail-back pressable"
+            className="predict-back-btn pressable"
             onClick={onClose}
           >
-            <ArrowLeft size={15} />
+            <ArrowLeft size={14} />
             <span>{target.backLabel || 'Back'}</span>
           </button>
           <span className="predict-topbar-divider" aria-hidden="true" />
@@ -260,7 +266,7 @@ export function AssignmentQuestionsOverlay({
         <div className="predict-topbar-right">
           <button
             type="button"
-            className="omen-refresh-btn pressable"
+            className="predict-close-btn pressable"
             aria-label="Refresh assignment questions"
             title="Refresh progress"
             disabled={loading}
@@ -270,7 +276,7 @@ export function AssignmentQuestionsOverlay({
           </button>
           <button
             type="button"
-            className="omen-refresh-btn pressable"
+            className="predict-close-btn pressable"
             aria-label="Close assignment questions"
             onClick={onClose}
           >
